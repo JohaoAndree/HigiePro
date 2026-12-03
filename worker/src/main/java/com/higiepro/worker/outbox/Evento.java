@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /** Evento de dominio leído de una bandeja de salida (crm, pedidos o atencion). */
-public record Evento(String esquema, UUID id, String tipo, String agregadoId, JsonNode payload, OffsetDateTime creadoEn, int reprocesos) {
+public record Evento(String esquema, UUID id, String tipo, int versionPayload, String agregadoId, JsonNode payload, OffsetDateTime creadoEn, int reprocesos) {
 
     public boolean esSemilla() {
         return "SEMILLA".equals(payload.path("origen").asText());

@@ -1,10 +1,10 @@
 package com.higiepro.worker.outbox;
 
-/** Consumidor de eventos con deduplicación por (evento_id, consumidor) en SU propio esquema (4.6.2 §4). */
+/** Consumidor de eventos con deduplicación centralizada por (evento_id, consumidor) en integracion.consumidor_evento_procesado (4.6.2 §4, V-08). */
 public interface ConsumidorEventos {
     String nombre();
 
-    /** Esquema donde vive la tabla evento_procesado y los efectos del consumidor (una sola transacción por esquema). */
+    /** Esquema donde viven los efectos del consumidor (una sola transacción). */
     String esquema();
 
     boolean interesa(String tipoEvento);

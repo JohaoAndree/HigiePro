@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -20,12 +20,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * OutboxPollerService (7.2 §4): cada 1 s lee eventos PENDIENTE de las bandejas de salida de CRM, Pedidos y Atención,
- * los entrega a cada consumidor interesado (con deduplicación por evento) y los marca PUBLICADO.
+ * los entrega a cada consumidor interesado (con deduplicación centralizada por evento) y los marca PROCESADO.
  * Entrega al-menos-una-vez + consumidores idempotentes = sin pérdidas ni duplicados (ESC-ND-05, ESC-CRM-10).
  */
-@Component
-public class OutboxPoller {
-    private static final Logger log = LoggerFactory.getLogger(OutboxPoller.class);
+@Service
+public class OutboxPollerService {
+    private static final Logger log = LoggerFactory.getLogger(OutboxPollerService.class);
     private static final List<String> ESQUEMAS = List.of("crm", "pedidos", "atencion");
 
     private final JdbcTemplate jdbc;
@@ -39,7 +39,7 @@ public class OutboxPoller {
     private volatile OffsetDateTime ultimoSondeo;
     private volatile Map<String, Object> ultimoBacklog = Map.of();
 
-    public OutboxPoller(JdbcTemplate jdbc, ObjectMapper om, List<ConsumidorEventos> consumidores, EstadoFuentes fuentes, PlatformTransactionManager tm) {
+    public OutboxPollerService(JdbcTemplate jdbc, ObjectMapper om, List<ConsumidorEventos> consumidores, EstadoFuentes fuentes, PlatformTransactionManager tm) {
         this.jdbc = jdbc;
         this.om = om;
         this.consumidores = consumidores;
@@ -49,13 +49,13 @@ public class OutboxPoller {
 
     @Scheduled(initialDelay = 3000, fixedDelay = 1000)
     public void sondear() {
-        int publicados = 0;
+        int procesadosCiclo = 0;
         for (String esquema : ESQUEMAS) {
-            List<Evento> eventos = jdbc.query("SELECT id, tipo, agregado_id, payload::text, creado_en, reprocesos FROM " + esquema
+            List<Evento> eventos = jdbc.query("SELECT id, tipo_evento, version_payload, agregado_id, payload::text, creado_en, reprocesos FROM " + esquema
                     + ".outbox_evento WHERE estado = 'PENDIENTE' ORDER BY creado_en LIMIT 50", (rs, i) -> {
                 try {
-                    return new Evento(esquema, rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), om.readTree(rs.getString(4)),
-                            rs.getObject(5, OffsetDateTime.class), rs.getInt(6));
+                    return new Evento(esquema, rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), om.readTree(rs.getString(5)),
+                            rs.getObject(6, OffsetDateTime.class), rs.getInt(7));
                 } catch (Exception e) {
                     throw new IllegalStateException("Payload inválido en " + esquema + ": " + e.getMessage(), e);
                 }
@@ -65,9 +65,9 @@ public class OutboxPoller {
                     for (ConsumidorEventos c : consumidores) {
                         if (c.interesa(e.tipo())) entregar(c, e);
                     }
-                    jdbc.update("UPDATE " + esquema + ".outbox_evento SET estado = 'PUBLICADO', publicado_en = clock_timestamp(), intentos = intentos + 1, ultimo_error = NULL "
+                    jdbc.update("UPDATE " + esquema + ".outbox_evento SET estado = 'PROCESADO', publicado_en = clock_timestamp(), intentos = intentos + 1, ultimo_error = NULL "
                             + "WHERE id = ? AND estado = 'PENDIENTE'", e.id());
-                    publicados++;
+                    procesadosCiclo++;
                     procesados.incrementAndGet();
                 } catch (RuntimeException ex) {
                     String msg = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
@@ -78,12 +78,12 @@ public class OutboxPoller {
             }
         }
         ultimoSondeo = OffsetDateTime.now();
-        latido(publicados);
+        latido(procesadosCiclo);
     }
 
     private void entregar(ConsumidorEventos c, Evento e) {
         tx.executeWithoutResult(st -> {
-            int nuevo = jdbc.update("INSERT INTO " + c.esquema() + ".evento_procesado (evento_id, consumidor) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            int nuevo = jdbc.update("INSERT INTO integracion.consumidor_evento_procesado (evento_id, consumidor) VALUES (?, ?) ON CONFLICT (evento_id, consumidor) DO NOTHING",
                     e.id(), c.nombre());
             if (nuevo == 1) {
                 c.procesar(e);
