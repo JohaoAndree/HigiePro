@@ -45,7 +45,7 @@ public class ServicioPedidosWeb implements GestionPedidos {
     private final EntityManager em;
     private final NamedParameterJdbcTemplate jdbc;
     private final CatalogoMaestro catalogo;
-    private final StockRepositorio stock;
+    private final ReservaStockService stock;
     private final HistorialPedidos historial;
     private final Outbox outbox;
     private final RegistroRechazos rechazos;
@@ -57,7 +57,7 @@ public class ServicioPedidosWeb implements GestionPedidos {
     private final int horasClave;
 
     public ServicioPedidosWeb(PedidoRepositorio repo, EntityManager em, NamedParameterJdbcTemplate jdbc, CatalogoMaestro catalogo,
-                              StockRepositorio stock, HistorialPedidos historial, Outbox outbox, RegistroRechazos rechazos,
+                              ReservaStockService stock, HistorialPedidos historial, Outbox outbox, RegistroRechazos rechazos,
                               VerificadorInventario verificador, ServicioPedidos pedidos, Parametros parametros, Instancia instancia,
                               PlatformTransactionManager tm, @Value("${higiepro.clave-operacion-horas}") int horasClave) {
         this.repo = repo;
@@ -254,7 +254,7 @@ public class ServicioPedidosWeb implements GestionPedidos {
         if (origen != EstadoPedido.PENDIENTE_PAGO) {
             return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), origen.name(), "SIN_CAMBIOS");
         }
-        for (StockRepositorio.Reserva r : stock.cerrarReservas(pedidoId, "LIBERADA", "Pago rechazado " + referenciaPago)) {
+        for (ReservaStockService.Reserva r : stock.cerrarReservas(pedidoId, "LIBERADA", "Pago rechazado " + referenciaPago)) {
             stock.liberar(r.sku(), r.sede(), r.cantidad());
         }
         p.cambiarEstado(EstadoPedido.CANCELADO, "pasarela");

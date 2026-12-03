@@ -68,7 +68,7 @@ public class ServicioPedidos {
     private final NamedParameterJdbcTemplate jdbc;
     private final ConsultaClientes clientes;
     private final CatalogoMaestro catalogo;
-    private final StockRepositorio stock;
+    private final ReservaStockService stock;
     private final HistorialPedidos historial;
     private final Outbox outbox;
     private final RegistroRechazos rechazos;
@@ -79,7 +79,7 @@ public class ServicioPedidos {
     private final TransactionTemplate txLectura;
 
     public ServicioPedidos(PedidoRepositorio repo, EntityManager em, NamedParameterJdbcTemplate jdbc, ConsultaClientes clientes,
-                           CatalogoMaestro catalogo, StockRepositorio stock, HistorialPedidos historial, Outbox outbox,
+                           CatalogoMaestro catalogo, ReservaStockService stock, HistorialPedidos historial, Outbox outbox,
                            RegistroRechazos rechazos, VerificadorInventario verificador, PuertoInventario inventario,
                            Instancia instancia, PlatformTransactionManager tm) {
         this.repo = repo;
@@ -263,7 +263,7 @@ public class ServicioPedidos {
             throw ErrorNegocio.invalido("ESTADO_DESCONOCIDO", "Estado desconocido: " + c.estado());
         }
         String usuario = UsuarioActual.nombre();
-        List<StockRepositorio.Reserva> consumidas = new ArrayList<>();
+        List<ReservaStockService.Reserva> consumidas = new ArrayList<>();
         final EstadoPedido destinoFinal = destino;
         Map<String, Object> r = tx.execute(st -> {
             Pedido p = repo.bloquear(id).orElseThrow(() -> noExiste(id));
@@ -279,12 +279,12 @@ public class ServicioPedidos {
             }
             String motivo = c.motivo() == null || c.motivo().isBlank() ? null : c.motivo().trim();
             if (destinoFinal == EstadoPedido.CANCELADO && origen.conReservaActiva()) {
-                for (StockRepositorio.Reserva res : stock.cerrarReservas(id, "LIBERADA", "Cancelación: " + (motivo == null ? "sin motivo" : motivo))) {
+                for (ReservaStockService.Reserva res : stock.cerrarReservas(id, "LIBERADA", "Cancelación: " + (motivo == null ? "sin motivo" : motivo))) {
                     stock.liberar(res.sku(), res.sede(), res.cantidad());
                 }
             }
             if (destinoFinal == EstadoPedido.DESPACHADO) {
-                for (StockRepositorio.Reserva res : stock.cerrarReservas(id, "CONSUMIDA", "Despacho " + p.getCodigo())) {
+                for (ReservaStockService.Reserva res : stock.cerrarReservas(id, "CONSUMIDA", "Despacho " + p.getCodigo())) {
                     stock.consumir(res.sku(), res.sede(), res.cantidad());
                     consumidas.add(res);
                 }
@@ -307,7 +307,7 @@ public class ServicioPedidos {
         });
         // Fuera de la transacción: aviso de salida física al inventario legado (mejor esfuerzo).
         String codigo = r == null ? null : String.valueOf(((Map<?, ?>) r.get("pedido")).get("codigo"));
-        for (StockRepositorio.Reserva res : consumidas) inventario.registrarSalida(res.sku(), res.sede(), res.cantidad(), codigo);
+        for (ReservaStockService.Reserva res : consumidas) inventario.registrarSalida(res.sku(), res.sede(), res.cantidad(), codigo);
         return r;
     }
 

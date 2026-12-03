@@ -3,7 +3,7 @@ package com.higiepro.pedidos.service;
 import com.higiepro.pedidos.api.ConsultaDisponibilidad;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -15,15 +15,15 @@ import java.util.Map;
  * Disponibilidad y reservas (4.2 D1 y D3). La regla de no sobreventa la garantiza el motor:
  * UPDATE condicional (fisico − reservado ≥ cantidad) + CHECK (reservado ≤ fisico).
  */
-@Component
-public class StockRepositorio implements ConsultaDisponibilidad {
+@Service
+public class ReservaStockService implements ConsultaDisponibilidad {
     public enum Aplicacion { ACTUALIZADO, CREADO, CONFLICTO }
 
     public record Reserva(String sku, String sede, int cantidad, String estado, OffsetDateTime venceEn) {}
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public StockRepositorio(NamedParameterJdbcTemplate jdbc) {
+    public ReservaStockService(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 

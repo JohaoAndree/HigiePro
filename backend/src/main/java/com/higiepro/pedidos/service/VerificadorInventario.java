@@ -28,9 +28,9 @@ public class VerificadorInventario {
     }
 
     private final PuertoInventario inventario;
-    private final StockRepositorio stock;
+    private final ReservaStockService stock;
 
-    public VerificadorInventario(PuertoInventario inventario, StockRepositorio stock) {
+    public VerificadorInventario(PuertoInventario inventario, ReservaStockService stock) {
         this.inventario = inventario;
         this.stock = stock;
     }
@@ -40,12 +40,12 @@ public class VerificadorInventario {
             PuertoInventario.ConsultaFisico c = inventario.consultarFisico(skus, sede);
             List<String> conflictos = new ArrayList<>();
             for (Map.Entry<String, Integer> e : c.fisicoPorSku().entrySet()) {
-                if (stock.aplicarFisico(e.getKey(), sede, e.getValue(), c.adaptador()) == StockRepositorio.Aplicacion.CONFLICTO) {
+                if (stock.aplicarFisico(e.getKey(), sede, e.getValue(), c.adaptador()) == ReservaStockService.Aplicacion.CONFLICTO) {
                     conflictos.add(e.getKey());
                 }
             }
             for (String noEncontrado : c.noEncontrados()) {
-                if (stock.aplicarFisico(noEncontrado, sede, 0, c.adaptador()) == StockRepositorio.Aplicacion.CONFLICTO) {
+                if (stock.aplicarFisico(noEncontrado, sede, 0, c.adaptador()) == ReservaStockService.Aplicacion.CONFLICTO) {
                     conflictos.add(noEncontrado);
                 }
             }

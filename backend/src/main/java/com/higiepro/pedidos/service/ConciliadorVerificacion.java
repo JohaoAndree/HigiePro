@@ -30,14 +30,14 @@ public class ConciliadorVerificacion {
     private final PedidoRepositorio repo;
     private final EntityManager em;
     private final PuertoInventario inventario;
-    private final StockRepositorio stock;
+    private final ReservaStockService stock;
     private final HistorialPedidos historial;
     private final Outbox outbox;
     private final ServicioPedidos pedidos;
     private final TransactionTemplate tx;
     private final com.higiepro.comun.BloqueoConsultivo bloqueo;
 
-    public ConciliadorVerificacion(JdbcTemplate jdbc, PedidoRepositorio repo, EntityManager em, PuertoInventario inventario, StockRepositorio stock,
+    public ConciliadorVerificacion(JdbcTemplate jdbc, PedidoRepositorio repo, EntityManager em, PuertoInventario inventario, ReservaStockService stock,
                                    HistorialPedidos historial, Outbox outbox, ServicioPedidos pedidos, PlatformTransactionManager tm,
                                    com.higiepro.comun.BloqueoConsultivo bloqueo) {
         this.bloqueo = bloqueo;
@@ -77,7 +77,7 @@ public class ConciliadorVerificacion {
         boolean respaldado = true;
         for (String sku : skus) {
             int fisico = c.fisicoPorSku().getOrDefault(sku, 0);
-            if (stock.aplicarFisico(sku, sede, fisico, c.adaptador()) == StockRepositorio.Aplicacion.CONFLICTO) respaldado = false;
+            if (stock.aplicarFisico(sku, sede, fisico, c.adaptador()) == ReservaStockService.Aplicacion.CONFLICTO) respaldado = false;
         }
         final boolean ok = respaldado;
         tx.executeWithoutResult(st -> {
@@ -94,7 +94,7 @@ public class ConciliadorVerificacion {
                 pl.put("fechaConfirmacion", p.getConfirmadoEn());
                 outbox.publicar(Outbox.Esquema.pedidos, "PedidoConfirmado", "PEDIDO", id, pl, "sistema");
             } else {
-                for (StockRepositorio.Reserva r : stock.cerrarReservas(id, "LIBERADA", "Inventario no respaldó la reserva")) {
+                for (ReservaStockService.Reserva r : stock.cerrarReservas(id, "LIBERADA", "Inventario no respaldó la reserva")) {
                     stock.liberar(r.sku(), r.sede(), r.cantidad());
                 }
                 p.cambiarEstado(EstadoPedido.CANCELADO, "sistema");
