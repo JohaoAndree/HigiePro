@@ -117,6 +117,7 @@ public class GestionClientesService implements ConsultaClientes {
         evento.put("tipoCliente", s.tipoCliente());
         evento.put("ciudad", s.ciudad());
         evento.put("razonSocial", c.getRazonSocial());
+        evento.put("clienteNombre", c.getRazonSocial());
         evento.put("correo", c.getCorreo());
         evento.put("aceptaPromociones", Boolean.TRUE.equals(s.aceptaPromociones()));
         evento.put("fechaRegistro", c.getCreadoEn());
@@ -221,7 +222,7 @@ public class GestionClientesService implements ConsultaClientes {
         p.addValue("lim", size).addValue("off", page * size);
         List<Map<String, Object>> items = jdbc.queryForList(
                 "SELECT c.id, c.codigo, c.tipo_cliente, c.tipo_documento, c.numero_documento, c.razon_social, c.nombre_comercial, c.telefono, c.correo, c.ciudad, c.estado, c.version, "
-                        + "(SELECT string_agg(cs.nombre, ', ' ORDER BY cs.nombre) FROM crm.cliente_segmento x JOIN crm.criterio_segmentacion cs ON cs.id = x.criterio_id WHERE x.cliente_id = c.id) AS segmentos "
+                        + "(SELECT string_agg(cs.nombre, ', ' ORDER BY cs.nombre) FROM crm.cliente_segmento x JOIN crm.segmento cs ON cs.id = x.criterio_id WHERE x.cliente_id = c.id) AS segmentos "
                         + "FROM crm.cliente c" + where + " ORDER BY c.razon_social LIMIT :lim OFFSET :off", p);
         return new Pagina<>(items, page, size, total == null ? 0 : total);
     }
@@ -239,7 +240,7 @@ public class GestionClientesService implements ConsultaClientes {
             f.put("condiciones", null);
             f.put("condicionesRestringidas", true);
         }
-        f.put("segmentos", jdbc.queryForList("SELECT cs.id, cs.codigo, cs.nombre, x.asignado_en FROM crm.cliente_segmento x JOIN crm.criterio_segmentacion cs ON cs.id = x.criterio_id WHERE x.cliente_id = :id ORDER BY cs.nombre", p));
+        f.put("segmentos", jdbc.queryForList("SELECT cs.id, cs.codigo, cs.nombre, x.asignado_en FROM crm.cliente_segmento x JOIN crm.segmento cs ON cs.id = x.criterio_id WHERE x.cliente_id = :id ORDER BY cs.nombre", p));
         f.put("pedidos", jdbc.queryForList("SELECT pedido_id, codigo_pedido, canal, sede, total, estado, fecha_pedido, fecha_evento, asociado_en, actualizado_en FROM crm.pedido_cliente WHERE cliente_id = :id ORDER BY fecha_pedido DESC LIMIT 20", p));
         f.put("casos", jdbc.queryForList("SELECT caso_id, codigo_caso, codigo_libro, tipo_caso, estado, pedido_codigo, motivo, fecha_registro, actualizado_en FROM crm.caso_cliente WHERE cliente_id = :id ORDER BY fecha_registro DESC LIMIT 20", p));
         f.put("interacciones", interacciones(id, 20));
@@ -310,7 +311,7 @@ public class GestionClientesService implements ConsultaClientes {
 
     @Override
     public Optional<String> nombreSegmento(long criterioId) {
-        return jdbc.queryForList("SELECT nombre FROM crm.criterio_segmentacion WHERE id = :id", Map.of("id", criterioId), String.class).stream().findFirst();
+        return jdbc.queryForList("SELECT nombre FROM crm.segmento WHERE id = :id", Map.of("id", criterioId), String.class).stream().findFirst();
     }
 
     // ------------------------------------------------------------------ utilidades
