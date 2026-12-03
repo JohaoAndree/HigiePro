@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.higiepro.worker.comun.EstadoFuentes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -33,18 +34,22 @@ public class OutboxPollerService {
     private final List<ConsumidorEventos> consumidores;
     private final EstadoFuentes fuentes;
     private final TransactionTemplate tx;
+    private final int retencionDias;
     private final AtomicLong procesados = new AtomicLong();
     private final Map<String, AtomicLong> duplicadosPorConsumidor = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> aplicadosPorConsumidor = new ConcurrentHashMap<>();
     private volatile OffsetDateTime ultimoSondeo;
     private volatile Map<String, Object> ultimoBacklog = Map.of();
 
-    public OutboxPollerService(JdbcTemplate jdbc, ObjectMapper om, List<ConsumidorEventos> consumidores, EstadoFuentes fuentes, PlatformTransactionManager tm) {
+    public OutboxPollerService(JdbcTemplate jdbc, ObjectMapper om, List<ConsumidorEventos> consumidores,
+                               EstadoFuentes fuentes, PlatformTransactionManager tm,
+                               @Value("${higiepro.outbox.retencion-dias:7}") int retencionDias) {
         this.jdbc = jdbc;
         this.om = om;
         this.consumidores = consumidores;
         this.fuentes = fuentes;
         this.tx = new TransactionTemplate(tm);
+        this.retencionDias = Math.max(1, retencionDias);
     }
 
     @Scheduled(initialDelay = 3000, fixedDelay = 1000)
@@ -62,6 +67,10 @@ public class OutboxPollerService {
             });
             for (Evento e : eventos) {
                 try {
+                    if (e.versionPayload() != 1) {
+                        log.error("Evento {} {} con versión de payload no soportada: {}", e.tipo(), e.id(), e.versionPayload());
+                        throw new IllegalArgumentException("Versión de payload no soportada: " + e.versionPayload());
+                    }
                     for (ConsumidorEventos c : consumidores) {
                         if (c.interesa(e.tipo())) entregar(c, e);
                     }
@@ -121,6 +130,21 @@ public class OutboxPollerService {
         } catch (RuntimeException e) {
             log.warn("No se pudo registrar el latido: {}", e.getMessage());
         }
+    }
+
+    /** Purga programada de eventos PROCESADO con antigüedad superior a retencion-dias para retirar PII (V-21). */
+    @Scheduled(cron = "${higiepro.outbox.purga-cron:0 0 3 * * *}")
+    public void purgarPii() {
+        int totalDepurados = 0;
+        Map<String, Integer> porEsquema = new LinkedHashMap<>();
+        for (String esquema : ESQUEMAS) {
+            int n = jdbc.update("DELETE FROM " + esquema + ".outbox_evento "
+                    + "WHERE estado = 'PROCESADO' AND publicado_en < clock_timestamp() - make_interval(days => ?)", retencionDias);
+            porEsquema.put(esquema, n);
+            totalDepurados += n;
+        }
+        log.info("{\"evento\":\"OUTBOX_PURGA_PII\",\"retencionDias\":{},\"totalDepurados\":{},\"porEsquema\":{\"crm\":{},\"pedidos\":{},\"atencion\":{}}}",
+                retencionDias, totalDepurados, porEsquema.get("crm"), porEsquema.get("pedidos"), porEsquema.get("atencion"));
     }
 
     public Map<String, Object> estado() {
