@@ -1,0 +1,36 @@
+server:
+  port: 8081
+  shutdown: graceful
+
+spring:
+  application:
+    name: higiepro-worker
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:55432/higiepro}
+    username: ${SPRING_DATASOURCE_USERNAME:higiepro}
+    password: ${SPRING_DATASOURCE_PASSWORD:higiepro_local_2026}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 3000
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  task:
+    scheduling:
+      pool:
+        size: 6
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+higiepro:
+  instancia: ${INSTANCIA:worker}
+  mensajeria-a-url: ${MENSAJERIA_A_URL:http://localhost:7101}
+  mensajeria-b-url: ${MENSAJERIA_B_URL:http://localhost:7102}
+  facturacion-url: ${FACTURACION_URL:http://localhost:7201}
+  inventario-salud-url: ${INVENTARIO_SALUD_URL:http://localhost:7001/salud}
+  envios-paralelos: 20

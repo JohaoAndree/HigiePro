@@ -1,0 +1,15 @@
+{
+  "name": "higiepro-laboratorio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Controles técnicos de la demo HigiePro (separados de los servicios de negocio). Solo rol DEMO_TECNICO, solo entorno local.",
+  "type": "module",
+  "main": "src/servidor.mjs",
+  "scripts": {
+    "start": "node src/servidor.mjs"
+  },
+  "dependencies": {
+    "jose": "^5.9.6",
+    "pg": "^8.13.1"
+  }
+}

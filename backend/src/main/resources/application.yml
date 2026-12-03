@@ -1,0 +1,72 @@
+server:
+  port: 8080
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+
+spring:
+  application:
+    name: higiepro-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:55432/higiepro}
+    username: ${SPRING_DATASOURCE_USERNAME:higiepro}
+    password: ${SPRING_DATASOURCE_PASSWORD:higiepro_local_2026}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 4
+      connection-timeout: 3000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: America/Lima
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: America/Lima
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${HIGIEPRO_JWKS_URI:http://localhost:8180/auth/realms/higiepro/protocol/openid-connect/certs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+higiepro:
+  instancia: ${INSTANCIA:local}
+  demo-habilitada: ${HIGIEPRO_DEMO_HABILITADA:false}
+  jwt-issuer: ${HIGIEPRO_JWT_ISSUER:https://localhost/auth/realms/higiepro}
+  catalogo-ttl-segundos: ${CATALOGO_TTL_S:60}
+  clave-operacion-horas: ${CLAVE_OPERACION_HORAS:24}
+  inventario:
+    legado-url: ${INVENTARIO_LEGADO_URL:http://localhost:7001}
+    wms-url: ${INVENTARIO_WMS_URL:http://localhost:7002}
+    timeout-ms: ${INVENTARIO_TIMEOUT_MS:2000}
+    bulkhead-max: ${INVENTARIO_BULKHEAD_MAX:10}
+    sync-ms: ${INVENTARIO_SYNC_MS:300000}
+  pasarela:
+    url-publica: ${PASARELA_URL_PUBLICA:https://localhost/pasarela}
+    secreto: ${PASARELA_SECRETO:secreto-pasarela-ficticia-local}
+
+logging:
+  level:
+    root: INFO
+    com.higiepro: INFO
+    org.hibernate.SQL: WARN

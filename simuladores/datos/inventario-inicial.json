@@ -1,0 +1,11 @@
+{
+  "_nota": "Stock físico inicial del SIMULADOR del inventario legado (mismos valores que la semilla V9). Datos ficticios.",
+  "LIMA": {
+    "HIG-JAB-001": 120, "HIG-JAB-002": 85, "HIG-GEL-003": 54, "HIG-DES-004": 15, "HIG-DES-005": 200, "HIG-PAP-012": 45,
+    "HIG-PAP-013": 70, "HIG-LIM-020": 60, "HIG-LIM-021": 4, "HIG-BOL-030": 150, "HIG-EQP-040": 25, "HIG-GUA-050": 80
+  },
+  "AREQUIPA": {
+    "HIG-JAB-001": 30, "HIG-JAB-002": 25, "HIG-GEL-003": 18, "HIG-DES-004": 10, "HIG-DES-005": 60, "HIG-PAP-012": 12,
+    "HIG-PAP-013": 20, "HIG-LIM-020": 22, "HIG-LIM-021": 8, "HIG-BOL-030": 40, "HIG-EQP-040": 6, "HIG-GUA-050": 30
+  }
+}

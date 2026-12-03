@@ -1,0 +1,11 @@
+{
+  "name": "higiepro-simuladores",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SIMULADORES locales de sistemas externos para la demo HigiePro (inventario legado, WMS, mensajería A/B, facturación, pasarela ficticia). No son sistemas reales.",
+  "type": "module",
+  "main": "src/index.mjs",
+  "scripts": {
+    "start": "node src/index.mjs"
+  }
+}

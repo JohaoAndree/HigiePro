@@ -1,0 +1,12 @@
+{
+  "name": "higiepro-pruebas-ui",
+  "private": true,
+  "description": "Pruebas automatizadas de interfaz (Playwright + Chromium): roles, formularios, tiempos en el navegador, escena principal y tienda móvil.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

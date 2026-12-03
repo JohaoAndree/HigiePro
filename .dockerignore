@@ -1,0 +1,12 @@
+**/node_modules
+**/target
+**/dist
+evidencias
+docs
+pruebas
+backend
+worker
+laboratorio
+simuladores
+infra/proxy/certs
+.env

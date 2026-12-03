@@ -1,0 +1,94 @@
+{
+  "realm": "higiepro",
+  "displayName": "HigiePro · Demo local (datos ficticios)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 300,
+  "accessTokenLifespan": 1800,
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 72000,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["es", "en"],
+  "defaultLocale": "es",
+  "roles": {
+    "realm": [
+      {"name": "COMERCIAL", "description": "Ejecutivo / asistente comercial (ROLE_COMERCIAL)"},
+      {"name": "SUPERVISOR_VENTAS", "description": "Supervisor comercial (ROLE_SUPERVISOR_VENTAS)"},
+      {"name": "ALMACEN", "description": "Operaciones y almacén (ROLE_ALMACEN)"},
+      {"name": "FINANZAS", "description": "Finanzas y administración (ROLE_FINANZAS)"},
+      {"name": "ATENCION", "description": "Personal de atención al cliente (ROLE_ATENCION)"},
+      {"name": "SUPERVISOR_POSTVENTA", "description": "Supervisor de postventa (ROLE_SUPERVISOR_POSTVENTA)"},
+      {"name": "GERENCIA_COMERCIAL", "description": "Gerencia comercial (ROLE_GERENCIA_COMERCIAL)"},
+      {"name": "GERENCIA_GENERAL", "description": "Gerencia general (ROLE_GERENCIA_GENERAL)"},
+      {"name": "CLIENTE", "description": "Cliente de la tienda web B2C (supuesto de implementación)"},
+      {"name": "DEMO_TECNICO", "description": "Rol técnico SOLO para el laboratorio local de la demo"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "higiepro-backoffice",
+      "name": "Back-office HigiePro (SPA)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://localhost/*", "https://127.0.0.1/*", "https://localhost:8443/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost/*##https://127.0.0.1/*##https://localhost:8443/*"
+      }
+    },
+    {
+      "clientId": "higiepro-tienda",
+      "name": "Tienda web HigiePro (SPA B2C)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://localhost/tienda/*", "https://127.0.0.1/tienda/*", "https://localhost:8443/tienda/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost/tienda/*##https://127.0.0.1/tienda/*##https://localhost:8443/tienda/*"
+      }
+    },
+    {
+      "clientId": "higiepro-pruebas",
+      "name": "Pruebas automatizadas y laboratorio (solo entorno local)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "pruebas-local-no-usar-en-produccion",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false
+    }
+  ],
+  "users": [
+    {"username": "ejecutivo.lima", "enabled": true, "firstName": "Carla", "lastName": "Mendoza", "email": "carla.mendoza@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["COMERCIAL"]},
+    {"username": "ejecutivo2.lima", "enabled": true, "firstName": "Diego", "lastName": "Salazar", "email": "diego.salazar@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["COMERCIAL"]},
+    {"username": "supervisor.ventas", "enabled": true, "firstName": "Patricia", "lastName": "Rojas", "email": "patricia.rojas@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["COMERCIAL", "SUPERVISOR_VENTAS"]},
+    {"username": "almacen.lima", "enabled": true, "firstName": "Miguel", "lastName": "Cárdenas", "email": "miguel.cardenas@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["ALMACEN"]},
+    {"username": "finanzas", "enabled": true, "firstName": "Elena", "lastName": "Soto", "email": "elena.soto@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["FINANZAS"]},
+    {"username": "atencion.lima", "enabled": true, "firstName": "Ana", "lastName": "Torres", "email": "ana.torres@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["ATENCION"]},
+    {"username": "atencion2.lima", "enabled": true, "firstName": "Luis", "lastName": "Paredes", "email": "luis.paredes@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["ATENCION"]},
+    {"username": "supervisor.postventa", "enabled": true, "firstName": "Rocío", "lastName": "Vega", "email": "rocio.vega@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["ATENCION", "SUPERVISOR_POSTVENTA"]},
+    {"username": "gerente.comercial", "enabled": true, "firstName": "Javier", "lastName": "Núñez", "email": "javier.nunez@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["GERENCIA_COMERCIAL"]},
+    {"username": "gerente.general", "enabled": true, "firstName": "María", "lastName": "Fernández", "email": "maria.fernandez@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["GERENCIA_GENERAL"]},
+    {"username": "cliente-6", "enabled": true, "firstName": "Lucía", "lastName": "Ramos Quispe", "email": "lucia.ramos@cliente.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["CLIENTE"]},
+    {"username": "cliente-7", "enabled": true, "firstName": "Jorge", "lastName": "Huamán Torres", "email": "jorge.huaman@cliente.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["CLIENTE"]},
+    {"username": "cliente-8", "enabled": true, "firstName": "Rosa", "lastName": "Delgado Paredes", "email": "rosa.delgado@cliente.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["CLIENTE"]},
+    {"username": "demo.tecnico", "enabled": true, "firstName": "Equipo", "lastName": "Demo técnica", "email": "demo.tecnico@higiepro.example", "emailVerified": true, "credentials": [{"type": "password", "value": "Demo2026!", "temporary": false}], "realmRoles": ["DEMO_TECNICO"]}
+  ]
+}
