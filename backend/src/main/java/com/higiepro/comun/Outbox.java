@@ -38,8 +38,8 @@ public class Outbox {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("No se pudo serializar el evento " + tipo, e);
         }
-        jdbc.update("INSERT INTO " + esquema.name() + ".outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia) "
-                        + "VALUES (?, ?, ?, ?, ?::jsonb, ?, ?)",
+        jdbc.update("INSERT INTO " + esquema.name() + ".outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, estado, usuario, instancia) "
+                        + "VALUES (?, ?, 1, ?, ?, ?::jsonb, 'PENDIENTE', ?, ?)",
                 id, tipo, agregadoTipo, String.valueOf(agregadoId), json, usuario, instancia.nombre());
         return id;
     }
