@@ -37,17 +37,17 @@ import java.util.stream.Collectors;
 @Service
 public class ServicioDashboard {
     private static final ZoneId LIMA = ZoneId.of("America/Lima");
-    private static final Map<String, String> FECHA = Map.of("hecho_venta", "confirmado_en", "hecho_pedido", "creado_en",
-            "hecho_caso", "registrado_en", "hecho_cliente", "registrado_en");
+    private static final Map<String, String> FECHA = Map.of("hechos_ventas", "confirmado_en", "hechos_pedidos", "creado_en",
+            "hechos_casos", "registrado_en", "hecho_cliente", "registrado_en");
     private static final Map<String, Set<String>> CAMPOS = Map.of(
-            "hecho_venta", Set.of("canal", "sede", "tipo_cliente", "codigo_pedido", "cliente_id"),
-            "hecho_pedido", Set.of("canal", "sede", "estado", "codigo_pedido", "cliente_id"),
-            "hecho_caso", Set.of("tipo", "estado", "motivo", "codigo_caso", "cliente_id"),
+            "hechos_ventas", Set.of("canal", "sede", "tipo_cliente", "codigo_pedido", "cliente_id"),
+            "hechos_pedidos", Set.of("canal", "sede", "estado", "codigo_pedido", "cliente_id"),
+            "hechos_casos", Set.of("tipo", "estado", "motivo", "codigo_caso", "cliente_id"),
             "hecho_cliente", Set.of("tipo_cliente", "ciudad"));
     private static final Map<String, Set<String>> MEDIDAS = Map.of(
-            "hecho_venta", Set.of("CONTAR", "SUMAR_MONTO", "SUMAR_UNIDADES", "PROMEDIO_MONTO", "CONTAR_CLIENTES"),
-            "hecho_pedido", Set.of("CONTAR", "SUMAR_MONTO", "PROMEDIO_MONTO", "CONTAR_CLIENTES"),
-            "hecho_caso", Set.of("CONTAR", "CONTAR_CLIENTES"),
+            "hechos_ventas", Set.of("CONTAR", "SUMAR_MONTO", "SUMAR_UNIDADES", "PROMEDIO_MONTO", "CONTAR_CLIENTES"),
+            "hechos_pedidos", Set.of("CONTAR", "SUMAR_MONTO", "PROMEDIO_MONTO", "CONTAR_CLIENTES"),
+            "hechos_casos", Set.of("CONTAR", "CONTAR_CLIENTES"),
             "hecho_cliente", Set.of("CONTAR"));
 
     public record Filtro(String campo, String op, Object valor) {}
@@ -155,7 +155,7 @@ public class ServicioDashboard {
         validarFuenteMedida(fuente, medida);
         MapSqlParameterSource p = new MapSqlParameterSource("desde", per.desde()).addValue("hasta", per.hasta());
         StringBuilder w = new StringBuilder(" WHERE " + FECHA.get(fuente) + " >= :desde AND " + FECHA.get(fuente) + " < :hasta");
-        if ("hecho_venta".equals(fuente)) w.append(" AND anulado_en IS NULL");
+        if ("hechos_ventas".equals(fuente)) w.append(" AND anulado_en IS NULL");
         List<Filtro> filtros = leerFiltros(d.get("filtros") == null ? "[]" : String.valueOf(d.get("filtros")));
         int i = 0;
         for (Filtro f : filtros) {
@@ -245,10 +245,10 @@ public class ServicioDashboard {
         r.put("indicador", codigo);
         r.put("periodo", Map.of("desde", per.dDesde().toString(), "hasta", per.dHasta().toString()));
         switch (fuente) {
-            case "hecho_venta" -> {
+            case "hechos_ventas" -> {
                 List<GestionPedidos.VentaConfirmada> origen = pedidos.ventasConfirmadas(per.desde(), per.hasta()).stream()
                         .filter(v -> !"CANCELADO".equals(v.estado())).toList();
-                List<Map<String, Object>> hechos = jdbc.queryForList("SELECT pedido_id, codigo_pedido, monto FROM dashboard.hecho_venta WHERE confirmado_en >= :d AND confirmado_en < :h AND anulado_en IS NULL",
+                List<Map<String, Object>> hechos = jdbc.queryForList("SELECT pedido_id, codigo_pedido, monto FROM dashboard.hechos_ventas WHERE confirmado_en >= :d AND confirmado_en < :h AND anulado_en IS NULL",
                         Map.of("d", per.desde(), "h", per.hasta()));
                 Set<String> enOrigen = origen.stream().map(GestionPedidos.VentaConfirmada::codigo).collect(Collectors.toSet());
                 Set<String> enDashboard = hechos.stream().map(m -> String.valueOf(m.get("codigo_pedido"))).collect(Collectors.toSet());
@@ -261,10 +261,10 @@ public class ServicioDashboard {
                 r.put("sobranEnDashboard", enDashboard.stream().filter(x -> !enOrigen.contains(x)).sorted().toList());
                 r.put("coincide", enOrigen.equals(enDashboard));
             }
-            case "hecho_pedido" -> {
+            case "hechos_pedidos" -> {
                 Map<String, Long> origen = new TreeMap<>(pedidos.pedidosPorEstado(per.desde(), per.hasta()));
                 Map<String, Long> panel = new TreeMap<>();
-                jdbc.query("SELECT estado, count(*) FROM dashboard.hecho_pedido WHERE creado_en >= :d AND creado_en < :h GROUP BY estado",
+                jdbc.query("SELECT estado, count(*) FROM dashboard.hechos_pedidos WHERE creado_en >= :d AND creado_en < :h GROUP BY estado",
                         Map.of("d", per.desde(), "h", per.hasta()), rs -> {
                             panel.put(rs.getString(1), rs.getLong(2));
                         });
@@ -273,11 +273,11 @@ public class ServicioDashboard {
                 r.put("porEstadoEnDashboard", panel);
                 r.put("coincide", origen.equals(panel));
             }
-            case "hecho_caso" -> {
+            case "hechos_casos" -> {
                 Map<String, Long> origen = new TreeMap<>();
                 for (ConsultaCasos.CasoRegistrado c : casos.casosRegistrados(per.desde(), per.hasta())) origen.merge(c.tipo(), 1L, Long::sum);
                 Map<String, Long> panel = new TreeMap<>();
-                jdbc.query("SELECT tipo, count(*) FROM dashboard.hecho_caso WHERE registrado_en >= :d AND registrado_en < :h GROUP BY tipo",
+                jdbc.query("SELECT tipo, count(*) FROM dashboard.hechos_casos WHERE registrado_en >= :d AND registrado_en < :h GROUP BY tipo",
                         Map.of("d", per.desde(), "h", per.hasta()), rs -> {
                             panel.put(rs.getString(1), rs.getLong(2));
                         });
