@@ -22,19 +22,19 @@ x-backend: &backend
     INVENTARIO_LEGADO_URL: http://higiepro-simuladores:7001
     INVENTARIO_WMS_URL: http://higiepro-simuladores:7002
     INVENTARIO_TIMEOUT_MS: "2000"
-    INVENTARIO_BULKHEAD_MAX: ${INVENTARIO_BULKHEAD_MAX:-10}
-    INVENTARIO_SYNC_MS: "300000"
+    INVENTARIO_BULKHEAD_MAX: "10"
     PASARELA_URL_PUBLICA: ${HIGIEPRO_URL_PUBLICA}/pasarela
     PASARELA_SECRETO: ${PASARELA_SECRETO}
     CATALOGO_TTL_S: "60"
     CLAVE_OPERACION_HORAS: "24"
-    HIGIEPRO_DEMO_HABILITADA: "true"
+    HIGIEPRO_DEMO_HABILITADA: "false"
+    HIGIEPRO_RELOJ_FACTOR: "1"
     JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -Duser.timezone=America/Lima"
   healthcheck:
     test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
-    interval: 10s
-    timeout: 3s
-    retries: 3
+    interval: 2s
+    timeout: 2s
+    retries: 2
     start_period: 60s
 
 services:
@@ -51,8 +51,6 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/db/init:/docker-entrypoint-initdb.d:ro
-    ports:
-      - "127.0.0.1:55432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U higiepro -d higiepro"]
       interval: 5s
@@ -103,7 +101,6 @@ services:
   higiepro-backend-2:
     <<: *backend
     hostname: backend-2
-    profiles: ["ha"]
     environment:
       <<: *backend-env
       INSTANCIA: backend-2
@@ -164,17 +161,18 @@ services:
     image: higiepro/proxy:local
     restart: unless-stopped
     environment:
-      HIGIEPRO_UPSTREAM_SERVERS: ${HIGIEPRO_UPSTREAM_SERVERS}
+      HIGIEPRO_UPSTREAM_SERVERS: ${HIGIEPRO_UPSTREAM_SERVERS:-server higiepro-backend-1:8080 max_fails=2 fail_timeout=4s; server higiepro-backend-2:8080 max_fails=2 fail_timeout=4s;}
     volumes:
       - ./infra/proxy/certs:/etc/nginx/certs
     ports:
       - "${HOST_BIND:-127.0.0.1}:${HTTPS_PORT:-443}:443"
-      - "${HOST_BIND:-127.0.0.1}:${HTTP_PORT:-80}:80"
     depends_on:
       higiepro-backend-1:
         condition: service_started
+      higiepro-backend-2:
+        condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/salud-proxy | grep -q ok"]
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1/salud-proxy | grep -q ok"]
       interval: 10s
       timeout: 3s
       retries: 3
