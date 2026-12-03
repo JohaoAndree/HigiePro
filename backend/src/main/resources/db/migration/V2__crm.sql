@@ -141,26 +141,19 @@ CREATE INDEX ix_caso_cliente ON crm.caso_cliente (cliente_id, fecha_registro DES
 
 -- Bandeja de salida del CRM (ClienteRegistrado / ClienteActualizado).
 CREATE TABLE crm.outbox_evento (
-    id            UUID         PRIMARY KEY,
-    tipo          VARCHAR(40)  NOT NULL,
-    agregado_tipo VARCHAR(20)  NOT NULL,
-    agregado_id   VARCHAR(40)  NOT NULL,
-    payload       JSONB        NOT NULL,
-    estado        VARCHAR(12)  NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE','PUBLICADO')),
-    intentos      INT          NOT NULL DEFAULT 0,
-    reprocesos    INT          NOT NULL DEFAULT 0,
-    ultimo_error  VARCHAR(500),
-    usuario       VARCHAR(80),
-    instancia     VARCHAR(30),
-    creado_en     TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
-    publicado_en  TIMESTAMPTZ
+    id              UUID         PRIMARY KEY,
+    tipo_evento     VARCHAR(40)  NOT NULL,
+    version_payload INT          NOT NULL DEFAULT 1,
+    agregado_tipo   VARCHAR(20)  NOT NULL,
+    agregado_id     VARCHAR(40)  NOT NULL,
+    payload         JSONB        NOT NULL,
+    estado          VARCHAR(12)  NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE','PROCESADO')),
+    intentos        INT          NOT NULL DEFAULT 0,
+    reprocesos      INT          NOT NULL DEFAULT 0,
+    ultimo_error    VARCHAR(500),
+    usuario         VARCHAR(80),
+    instancia       VARCHAR(30),
+    creado_en       TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
+    publicado_en    TIMESTAMPTZ
 );
 CREATE INDEX ix_crm_outbox_pend ON crm.outbox_evento (creado_en) WHERE estado = 'PENDIENTE';
-
--- Deduplicación del consumidor CRM.
-CREATE TABLE crm.evento_procesado (
-    evento_id     UUID        NOT NULL,
-    consumidor    VARCHAR(40) NOT NULL,
-    procesado_en  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (evento_id, consumidor)
-);
