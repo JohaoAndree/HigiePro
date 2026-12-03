@@ -88,10 +88,3 @@ INSERT INTO dashboard.estado_fuente (fuente, descripcion, estado) VALUES
     ('INVENTARIO_LEGADO',  'Sistema de inventario (simulador local)', 'DESCONOCIDO'),
     ('MENSAJERIA',         'Proveedor de mensajería activo (simulador local)', 'DESCONOCIDO'),
     ('FACTURACION',        'Facturación electrónica homologada (simulador local)', 'DESCONOCIDO');
-
-CREATE TABLE dashboard.evento_procesado (
-    evento_id     UUID        NOT NULL,
-    consumidor    VARCHAR(40) NOT NULL,
-    procesado_en  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (evento_id, consumidor)
-);
