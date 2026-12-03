@@ -20,12 +20,12 @@ import java.util.Map;
  * una dependencia cíclica Integración ↔ Pedidos en el monolito modular.
  */
 @RestController
-public class PagosController {
+public class WebhookPagoController {
     private final PuertoPasarela pasarela;
     private final GestionPedidos pedidos;
     private final Instancia instancia;
 
-    public PagosController(PuertoPasarela pasarela, GestionPedidos pedidos, Instancia instancia) {
+    public WebhookPagoController(PuertoPasarela pasarela, GestionPedidos pedidos, Instancia instancia) {
         this.pasarela = pasarela;
         this.pedidos = pedidos;
         this.instancia = instancia;
