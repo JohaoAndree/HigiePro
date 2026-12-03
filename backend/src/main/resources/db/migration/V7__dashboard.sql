@@ -1,5 +1,5 @@
 -- HigiePro · V7: Módulo 5B — Dashboard con tablas de hechos alimentadas por eventos (4.5 Decisión 3).
-CREATE TABLE dashboard.hecho_venta (
+CREATE TABLE dashboard.hechos_ventas (
     evento_id      UUID          PRIMARY KEY,
     pedido_id      BIGINT        NOT NULL UNIQUE,
     codigo_pedido  VARCHAR(20)   NOT NULL,
@@ -13,9 +13,9 @@ CREATE TABLE dashboard.hecho_venta (
     anulado_en     TIMESTAMPTZ,
     registrado_en  TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX ix_hecho_venta_fecha ON dashboard.hecho_venta (confirmado_en);
+CREATE INDEX ix_hechos_ventas_fecha ON dashboard.hechos_ventas (confirmado_en);
 
-CREATE TABLE dashboard.hecho_pedido (
+CREATE TABLE dashboard.hechos_pedidos (
     pedido_id        BIGINT        PRIMARY KEY,
     codigo_pedido    VARCHAR(20)   NOT NULL,
     cliente_id       BIGINT        NOT NULL,
@@ -28,9 +28,9 @@ CREATE TABLE dashboard.hecho_pedido (
     ultimo_evento_id UUID          NOT NULL,
     actualizado_en   TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX ix_hecho_pedido_fecha ON dashboard.hecho_pedido (creado_en);
+CREATE INDEX ix_hechos_pedidos_fecha ON dashboard.hechos_pedidos (creado_en);
 
-CREATE TABLE dashboard.hecho_caso (
+CREATE TABLE dashboard.hechos_casos (
     caso_id          BIGINT       PRIMARY KEY,
     codigo_caso      VARCHAR(20)  NOT NULL,
     cliente_id       BIGINT       NOT NULL,
@@ -43,7 +43,7 @@ CREATE TABLE dashboard.hecho_caso (
     ultimo_evento_id UUID         NOT NULL,
     actualizado_en   TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX ix_hecho_caso_fecha ON dashboard.hecho_caso (registrado_en);
+CREATE INDEX ix_hechos_casos_fecha ON dashboard.hechos_casos (registrado_en);
 
 CREATE TABLE dashboard.hecho_cliente (
     evento_id      UUID         PRIMARY KEY,
@@ -58,7 +58,7 @@ CREATE TABLE dashboard.definicion_indicador (
     codigo       VARCHAR(40)  PRIMARY KEY,
     nombre       VARCHAR(120) NOT NULL,
     descripcion  VARCHAR(300),
-    fuente       VARCHAR(20)  NOT NULL CHECK (fuente IN ('hecho_venta','hecho_pedido','hecho_caso','hecho_cliente')),
+    fuente       VARCHAR(20)  NOT NULL CHECK (fuente IN ('hechos_ventas','hechos_pedidos','hechos_casos','hecho_cliente')),
     medida       VARCHAR(20)  NOT NULL CHECK (medida IN ('CONTAR','SUMAR_MONTO','SUMAR_UNIDADES','PROMEDIO_MONTO','CONTAR_CLIENTES')),
     filtros      JSONB        NOT NULL DEFAULT '[]'::jsonb,
     agrupar_por  VARCHAR(20),
