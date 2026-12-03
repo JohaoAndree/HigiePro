@@ -5,7 +5,6 @@ import com.higiepro.pedidos.service.ServicioPedidos;
 import com.higiepro.pedidos.service.ServicioPedidos.CambioEstadoPedido;
 import com.higiepro.pedidos.service.ServicioPedidos.ModificacionPedido;
 import com.higiepro.pedidos.service.ServicioPedidos.SolicitudPedido;
-import com.higiepro.pedidos.service.SincronizadorStock;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,11 +30,9 @@ public class PedidosController {
     private static final String COMERCIAL = "hasAnyRole('COMERCIAL','SUPERVISOR_VENTAS')";
 
     private final ServicioPedidos servicio;
-    private final SincronizadorStock sincronizador;
 
-    public PedidosController(ServicioPedidos servicio, SincronizadorStock sincronizador) {
+    public PedidosController(ServicioPedidos servicio) {
         this.servicio = servicio;
-        this.sincronizador = sincronizador;
     }
 
     @GetMapping
@@ -97,20 +94,6 @@ public class PedidosController {
     public Pagina<Map<String, Object>> stock(@RequestParam(required = false) String q, @RequestParam(required = false) String sede,
                                              @RequestParam(required = false) Integer pagina, @RequestParam(required = false) Integer tamano) {
         return servicio.stock(q, sede, pagina, tamano);
-    }
-
-    public record SolicitudSincronizacion(List<String> skus, String sede) {}
-
-    @PostMapping("/stock/sincronizar")
-    @PreAuthorize("hasAnyRole('SUPERVISOR_VENTAS','ALMACEN','DEMO_TECNICO')")
-    public Map<String, Object> sincronizar(@RequestBody(required = false) SolicitudSincronizacion s) {
-        return sincronizador.sincronizar(s == null ? null : s.skus(), s == null ? null : s.sede());
-    }
-
-    @GetMapping("/stock/ultima-sincronizacion")
-    @PreAuthorize(LECTURA)
-    public Map<String, Object> ultimaSincronizacion() {
-        return sincronizador.ultimo();
     }
 
     @GetMapping("/rechazos")
