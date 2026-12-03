@@ -1,0 +1,2 @@
+infra/db/backups/*.dump
+infra/db/backups/*.sha256
