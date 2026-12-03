@@ -125,6 +125,14 @@ public class ServicioInventario implements PuertoInventario {
                 limite, llamadas.get(), fallos.get(), rechazadasBulkhead.get(), timeout.toMillis());
     }
 
+    public CircuitBreaker circuitBreaker() {
+        return circuito;
+    }
+
+    public Bulkhead bulkhead() {
+        return bulkhead;
+    }
+
     public void reiniciarMetricas() {
         maximoObservado.set(0);
         llamadas.set(0);
