@@ -1,6 +1,6 @@
 package com.higiepro;
 
-import com.tngtech.archunit.core.domain.Dependency;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -108,11 +108,11 @@ class ArquitecturaTest {
                         .should(new ArchCondition<JavaMethod>("no depender de paquetes internos de " + destino) {
                             @Override
                             public void check(JavaMethod metodo, ConditionEvents events) {
-                                for (Dependency dep : metodo.getDependenciesFromSelf()) {
-                                    String pkg = dep.getTargetClass().getPackageName();
+                                for (JavaAccess<?> acceso : metodo.getAccessesFromSelf()) {
+                                    String pkg = acceso.getTargetOwner().getPackageName();
                                     if (pkg.startsWith("com.higiepro." + destino + ".") && !pkg.startsWith("com.higiepro." + destino + ".api")) {
                                         events.add(SimpleConditionEvent.violated(metodo,
-                                                metodo.getFullName() + " accede a " + dep.getTargetClass().getName() + " dentro de @Transactional"));
+                                                metodo.getFullName() + " accede a " + acceso.getTargetOwner().getName() + " dentro de @Transactional"));
                                     }
                                 }
                             }
