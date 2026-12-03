@@ -118,12 +118,11 @@ CREATE TABLE integracion.parametro (
     actualizado_en   TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 INSERT INTO integracion.parametro (clave, valor, descripcion) VALUES
-    ('RELOJ_FACTOR', '1', 'Factor de aceleración del reloj de demo (1 = tiempo real). Divide esperas de reintento y vencimiento de reservas web.'),
     ('RESERVA_WEB_MINUTOS', '30', 'Vigencia de la reserva de un pedido web PENDIENTE_PAGO (valor propuesto por validar, 4.2 D2).'),
     ('REINTENTOS_MINUTOS', '1,2,5,10,30', 'Calendario de reintentos hacia proveedores externos (4.5 D2, valor propuesto por validar).');
 
--- Deduplicación del consumidor de facturación (4.6.2 §4).
-CREATE TABLE integracion.evento_procesado (
+-- Deduplicación centralizada de consumidores de eventos (V-08).
+CREATE TABLE integracion.consumidor_evento_procesado (
     evento_id     UUID        NOT NULL,
     consumidor    VARCHAR(40) NOT NULL,
     procesado_en  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
