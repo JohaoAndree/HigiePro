@@ -149,32 +149,37 @@ INSERT INTO pedidos.historial_estado_pedido (pedido_id, estado_anterior, estado_
 (7,'DESPACHADO','ENTREGADO','almacen.lima','BACKOFFICE',NULL,'semilla','2026-11-24 12:10-05');
 
 -- Eventos históricos en la bandeja de salida (el worker construye proyecciones CRM y hechos del dashboard).
-INSERT INTO pedidos.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'PedidoRegistrado', 'PEDIDO', p.id::text,
+INSERT INTO pedidos.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'PedidoRegistrado', 1, 'PEDIDO', p.id::text,
        jsonb_build_object('pedidoId',p.id,'codigo',p.codigo,'clienteId',p.cliente_id,'clienteNombre',p.cliente_nombre,
-                          'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,'estado','PENDIENTE',
+                          'correo',cl.correo,'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,'estado','PENDIENTE',
                           'fechaPedido',p.creado_en,'fechaEvento',p.creado_en,'usuario',p.creado_por,'origen','SEMILLA'),
        p.creado_por, 'semilla'
-FROM pedidos.pedido p ORDER BY p.id;
+FROM pedidos.pedido p
+JOIN crm.cliente cl ON cl.id = p.cliente_id
+ORDER BY p.id;
 
-INSERT INTO pedidos.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'PedidoConfirmado', 'PEDIDO', p.id::text,
+INSERT INTO pedidos.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'PedidoConfirmado', 1, 'PEDIDO', p.id::text,
        jsonb_build_object('pedidoId',p.id,'codigo',p.codigo,'clienteId',p.cliente_id,'clienteNombre',p.cliente_nombre,
-                          'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,'estado','CONFIRMADO',
+                          'correo',cl.correo,'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,'estado','CONFIRMADO',
                           'unidades',(SELECT sum(d.cantidad) FROM pedidos.detalle_pedido d WHERE d.pedido_id = p.id),
                           'fechaPedido',p.creado_en,'fechaConfirmacion',p.confirmado_en,'fechaEvento',p.confirmado_en,
                           'usuario',p.creado_por,'origen','SEMILLA'),
        p.creado_por, 'semilla'
-FROM pedidos.pedido p WHERE p.confirmado_en IS NOT NULL ORDER BY p.id;
+FROM pedidos.pedido p
+JOIN crm.cliente cl ON cl.id = p.cliente_id
+WHERE p.confirmado_en IS NOT NULL ORDER BY p.id;
 
-INSERT INTO pedidos.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'PedidoEstadoCambiado', 'PEDIDO', p.id::text,
+INSERT INTO pedidos.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'PedidoEstadoCambiado', 1, 'PEDIDO', p.id::text,
        jsonb_build_object('pedidoId',p.id,'codigo',p.codigo,'clienteId',p.cliente_id,'clienteNombre',p.cliente_nombre,
-                          'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,
+                          'correo',cl.correo,'tipoCliente',p.tipo_cliente,'canal',p.canal,'sede',p.sede,'total',p.total,
                           'estadoAnterior',h.estado_anterior,'estadoNuevo',p.estado,'motivo',h.motivo,
                           'fechaPedido',p.creado_en,'fechaEvento',h.fecha_hora,'usuario',h.usuario,'origen','SEMILLA'),
        h.usuario, 'semilla'
 FROM pedidos.pedido p
+JOIN crm.cliente cl ON cl.id = p.cliente_id
 JOIN LATERAL (SELECT * FROM pedidos.historial_estado_pedido x WHERE x.pedido_id = p.id ORDER BY x.fecha_hora DESC, x.id DESC LIMIT 1) h ON true
 WHERE p.estado <> 'CONFIRMADO' ORDER BY p.id;
 
@@ -220,32 +225,36 @@ INSERT INTO atencion.bitacora_reclamo (caso_id, estado_anterior, estado_nuevo, o
 (3,'REGISTRADO','EN_EVALUACION','Asignado','atencion.lima','atencion.lima','BACKOFFICE','semilla','2026-11-13 08:00-05'),
 (3,'EN_EVALUACION','CON_RESPUESTA','Respuesta registrada','atencion.lima','atencion.lima','BACKOFFICE','semilla','2026-11-13 10:30-05');
 
-INSERT INTO atencion.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'CasoRegistrado', 'CASO', c.id::text,
+INSERT INTO atencion.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'CasoRegistrado', 1, 'CASO', c.id::text,
        jsonb_build_object('casoId',c.id,'codigoCaso',c.codigo_caso,'codigoLibro',l.codigo,'clienteId',c.cliente_id,
-                          'clienteNombre',c.cliente_nombre,'tipoCaso',c.tipo_caso,'motivo',c.motivo_codigo,
+                          'clienteNombre',c.cliente_nombre,'correo',cl.correo,'tipoCaso',c.tipo_caso,'motivo',c.motivo_codigo,
                           'motivoDescripcion',c.motivo_descripcion,'estado','REGISTRADO','pedidoId',c.pedido_id,
                           'pedidoCodigo',c.pedido_codigo,'fechaRegistro',c.fecha_registro,'fechaEvento',c.fecha_registro,
                           'usuario',c.registrado_por,'origen','SEMILLA'),
        c.registrado_por, 'semilla'
-FROM atencion.caso_atencion c LEFT JOIN atencion.reclamo_libro l ON l.caso_id = c.id ORDER BY c.id;
+FROM atencion.caso_atencion c
+JOIN crm.cliente cl ON cl.id = c.cliente_id
+LEFT JOIN atencion.reclamo_libro l ON l.caso_id = c.id ORDER BY c.id;
 
-INSERT INTO atencion.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'CasoEstadoCambiado', 'CASO', c.id::text,
+INSERT INTO atencion.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'CasoEstadoCambiado', 1, 'CASO', c.id::text,
        jsonb_build_object('casoId',c.id,'codigoCaso',c.codigo_caso,'clienteId',c.cliente_id,'clienteNombre',c.cliente_nombre,
-                          'tipoCaso',c.tipo_caso,'motivo',c.motivo_codigo,'estadoAnterior',h.estado_anterior,
+                          'correo',cl.correo,'tipoCaso',c.tipo_caso,'motivo',c.motivo_codigo,'estadoAnterior',h.estado_anterior,
                           'estadoNuevo',c.estado,'pedidoCodigo',c.pedido_codigo,'fechaRegistro',c.fecha_registro,
                           'fechaEvento',h.fecha_hora,'usuario',h.usuario,'origen','SEMILLA'),
        h.usuario, 'semilla'
 FROM atencion.caso_atencion c
+JOIN crm.cliente cl ON cl.id = c.cliente_id
 JOIN LATERAL (SELECT * FROM atencion.bitacora_reclamo x WHERE x.caso_id = c.id ORDER BY x.fecha_hora DESC, x.id DESC LIMIT 1) h ON true
 ORDER BY c.id;
 
 -- ------------------------------------------------------------ Eventos del CRM (altas)
-INSERT INTO crm.outbox_evento (id, tipo, agregado_tipo, agregado_id, payload, usuario, instancia)
-SELECT gen_random_uuid(), 'ClienteRegistrado', 'CLIENTE', c.id::text,
+INSERT INTO crm.outbox_evento (id, tipo_evento, version_payload, agregado_tipo, agregado_id, payload, usuario, instancia)
+SELECT gen_random_uuid(), 'ClienteRegistrado', 1, 'CLIENTE', c.id::text,
        jsonb_build_object('clienteId',c.id,'codigo',c.codigo,'tipoCliente',c.tipo_cliente,'ciudad',c.ciudad,
-                          'razonSocial',c.razon_social,'fechaRegistro',c.creado_en,'fechaEvento',c.creado_en,'origen','SEMILLA'),
+                          'razonSocial',c.razon_social,'clienteNombre',c.razon_social,'correo',c.correo,
+                          'fechaRegistro',c.creado_en,'fechaEvento',c.creado_en,'origen','SEMILLA'),
        c.creado_por, 'semilla'
 FROM crm.cliente c ORDER BY c.id;
 
