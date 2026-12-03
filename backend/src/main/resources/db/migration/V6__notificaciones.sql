@@ -48,7 +48,6 @@ CREATE TABLE notificaciones.notificacion (
     ultimo_error          VARCHAR(300),
     proveedor             VARCHAR(30),
     id_mensaje_proveedor  VARCHAR(60),
-    reloj_factor          NUMERIC(8,2)  NOT NULL DEFAULT 1,
     evento_creado_en      TIMESTAMPTZ,
     encolada_en           TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp(),
     entregada_en          TIMESTAMPTZ,
@@ -71,10 +70,3 @@ CREATE TABLE notificaciones.bitacora_envio (
     fecha_hora       TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX ix_bitacora_envio ON notificaciones.bitacora_envio (notificacion_id, fecha_hora);
-
-CREATE TABLE notificaciones.evento_procesado (
-    evento_id     UUID        NOT NULL,
-    consumidor    VARCHAR(40) NOT NULL,
-    procesado_en  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (evento_id, consumidor)
-);
