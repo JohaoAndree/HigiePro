@@ -1,12 +1,21 @@
 package com.higiepro;
 
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /**
@@ -24,8 +33,9 @@ class ArquitecturaTest {
     private static void soloPorApi(String modulo) {
         noClasses().that().resideOutsideOfPackage("com.higiepro." + modulo + "..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "com.higiepro." + modulo + ".domain..", "com.higiepro." + modulo + ".service..",
-                        "com.higiepro." + modulo + ".controller..", "com.higiepro." + modulo + ".consumer..")
+                        "com.higiepro." + modulo + ".domain..", "com.higiepro." + modulo + ".repository..",
+                        "com.higiepro." + modulo + ".service..", "com.higiepro." + modulo + ".controller..",
+                        "com.higiepro." + modulo + ".consumer..")
                 .because("7.2 §5.1: otros módulos solo pueden usar la interfaz pública com.higiepro." + modulo + ".api")
                 .check(clases);
     }
@@ -71,5 +81,46 @@ class ArquitecturaTest {
         slices().matching("com.higiepro.(clientes|pedidos|atencion|ecommerce|notificaciones|dashboard|integracion)..")
                 .should().beFreeOfCycles()
                 .check(clases);
+    }
+
+    @Test
+    void transaccionalesNoAccedenAInternosDeOtrosModulos() {
+        List<String> modulos = List.of("clientes", "pedidos", "atencion", "ecommerce", "notificaciones", "dashboard");
+        for (String origen : modulos) {
+            for (String destino : modulos) {
+                if (origen.equals(destino)) continue;
+                String[] internosDestino = {
+                        "com.higiepro." + destino + ".domain..",
+                        "com.higiepro." + destino + ".repository..",
+                        "com.higiepro." + destino + ".service..",
+                        "com.higiepro." + destino + ".controller..",
+                        "com.higiepro." + destino + ".consumer.."
+                };
+                noClasses().that().areAnnotatedWith(Transactional.class)
+                        .and().resideInAPackage("com.higiepro." + origen + "..")
+                        .should().dependOnClassesThat().resideInAnyPackage(internosDestino)
+                        .allowEmptyShould(true)
+                        .because("7.2 / CD-6.1: @Transactional en " + origen + " no debe acceder a clases internas ni repositorios de " + destino)
+                        .check(clases);
+
+                noMethods().that().areAnnotatedWith(Transactional.class)
+                        .and().areDeclaredInClassesThat().resideInAPackage("com.higiepro." + origen + "..")
+                        .should(new ArchCondition<JavaMethod>("no depender de paquetes internos de " + destino) {
+                            @Override
+                            public void check(JavaMethod metodo, ConditionEvents events) {
+                                for (Dependency dep : metodo.getDependenciesFromSelf()) {
+                                    String pkg = dep.getTargetClass().getPackageName();
+                                    if (pkg.startsWith("com.higiepro." + destino + ".") && !pkg.startsWith("com.higiepro." + destino + ".api")) {
+                                        events.add(SimpleConditionEvent.violated(metodo,
+                                                metodo.getFullName() + " accede a " + dep.getTargetClass().getName() + " dentro de @Transactional"));
+                                    }
+                                }
+                            }
+                        })
+                        .allowEmptyShould(true)
+                        .because("7.2 / CD-6.1: @Transactional en " + origen + " no debe acceder a paquetes internos de " + destino)
+                        .check(clases);
+            }
+        }
     }
 }
