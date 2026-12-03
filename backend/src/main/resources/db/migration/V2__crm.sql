@@ -81,8 +81,8 @@ CREATE TABLE crm.condicion_comercial (
 );
 CREATE INDEX ix_condicion_cliente ON crm.condicion_comercial (cliente_id) WHERE vigente;
 
--- Criterios de segmentación configurables en ejecución (RF1.8, ESC-CRM-09).
-CREATE TABLE crm.criterio_segmentacion (
+-- Segmentos configurables en ejecución (RF1.8, ESC-CRM-09).
+CREATE TABLE crm.segmento (
     id              BIGSERIAL PRIMARY KEY,
     codigo          VARCHAR(40)  NOT NULL UNIQUE,
     nombre          VARCHAR(120) NOT NULL,
@@ -98,7 +98,7 @@ CREATE TABLE crm.criterio_segmentacion (
 
 CREATE TABLE crm.cliente_segmento (
     cliente_id        BIGINT      NOT NULL REFERENCES crm.cliente (id),
-    criterio_id       BIGINT      NOT NULL REFERENCES crm.criterio_segmentacion (id),
+    criterio_id       BIGINT      NOT NULL REFERENCES crm.segmento (id),
     asignado_en       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     asignado_por      VARCHAR(80) NOT NULL,
     PRIMARY KEY (cliente_id, criterio_id)
