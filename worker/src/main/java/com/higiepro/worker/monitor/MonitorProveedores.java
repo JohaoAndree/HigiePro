@@ -4,6 +4,7 @@ import com.higiepro.worker.comun.EstadoFuentes;
 import com.higiepro.worker.integracion.facturacion.AdaptadorFacturacion;
 import com.higiepro.worker.integracion.mensajeria.PuertoMensajeria;
 import com.higiepro.worker.integracion.mensajeria.SelectorMensajeria;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -39,7 +40,16 @@ public class MonitorProveedores {
     @Scheduled(initialDelay = 5000, fixedDelay = 10_000)
     public void verificar() {
         PuertoMensajeria activo = mensajeria.activo();
-        sondear("MENSAJERIA", activo.nombre(), activo.urlSalud());
+        if (activo.urlSalud() != null) {
+            sondear("MENSAJERIA", activo.nombre(), activo.urlSalud());
+        } else {
+            CircuitBreaker.State estado = activo.circuitBreaker().getState();
+            if (estado == CircuitBreaker.State.CLOSED) {
+                fuentes.ok("MENSAJERIA", activo.nombre() + ": operativo (circuito CLOSED)");
+            } else {
+                fuentes.falla("MENSAJERIA", "DEGRADADO", activo.nombre() + ": circuito " + estado.name());
+            }
+        }
         sondear("FACTURACION", "SUNAT_LOCAL", facturacion.urlSalud());
         sondear("INVENTARIO_LEGADO", "LEGADO", inventarioSalud);
     }
