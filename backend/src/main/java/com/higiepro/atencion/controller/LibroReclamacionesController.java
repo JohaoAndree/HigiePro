@@ -1,11 +1,13 @@
 package com.higiepro.atencion.controller;
 
 import com.higiepro.atencion.service.GestionCasosService;
-import com.higiepro.atencion.service.GestionCasosService.SolicitudCaso;
+import com.higiepro.atencion.service.GestionCasosService.SolicitudLibroPublico;
 import com.higiepro.comun.Pagina;
 import com.higiepro.seguridad.AccesoCliente;
+import com.higiepro.seguridad.UsuarioActual;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -23,8 +25,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Libro de Reclamaciones virtual de la tienda (RES-02). Llega al MISMO registro central de Atención (RF3.2)
- * con código correlativo LR-AAAA-NNNNNN. El cliente se toma del token (no del cuerpo de la solicitud).
+ * Libro de Reclamaciones virtual de la tienda (RES-02, Ley N.° 29571). Registro público sin exigir sesión
+ * previa (V-17); si hay usuario CLIENTE autenticado se asocia el clienteId del token.
  */
 @RestController
 @RequestMapping("/api/tienda/libro-reclamaciones")
@@ -42,22 +44,22 @@ public class LibroReclamacionesController {
                                  @NotBlank(message = "Seleccione el motivo") String motivoCodigo,
                                  @NotBlank(message = "Describa el detalle del reclamo") @Size(max = 2000) String detalle,
                                  @Size(max = 1000) String pedidoConsumidor,
-                                 @DecimalMin("0.00") BigDecimal montoReclamado) {}
+                                 @DecimalMin("0.00") BigDecimal montoReclamado,
+                                 @Size(max = 200) String nombreConsumidor,
+                                 @Email(message = "Correo inválido") @Size(max = 150) String correoConsumidor) {}
 
     @GetMapping("/motivos")
-    @PreAuthorize("hasRole('CLIENTE')")
     public List<Map<String, Object>> motivos() {
         return servicio.motivos("RECLAMO", false);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('CLIENTE')")
     public Map<String, Object> registrar(@Valid @RequestBody SolicitudLibro s) {
-        long clienteId = acceso.clienteDelToken();
-        SolicitudCaso caso = new SolicitudCaso("RECLAMO", clienteId, s.pedidoId(), s.motivoCodigo(), s.detalle(), "ALTA", "WEB", null,
-                s.tipoRegistro(), s.pedidoConsumidor(), s.montoReclamado());
-        return servicio.registrar(caso, "WEB");
+        Long clienteId = UsuarioActual.tiene("CLIENTE") ? acceso.clienteDelToken() : null;
+        return servicio.registrarReclamoPublico(new SolicitudLibroPublico(
+                clienteId, s.nombreConsumidor(), s.correoConsumidor(), s.tipoRegistro(),
+                s.pedidoId(), s.motivoCodigo(), s.detalle(), s.pedidoConsumidor(), s.montoReclamado()));
     }
 
     @GetMapping("/mis-reclamos")

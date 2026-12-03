@@ -47,6 +47,8 @@ public class ConfiguracionSeguridad {
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/api/info", "/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/tienda/catalogo", "/api/tienda/categorias", "/api/tienda/productos/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/tienda/libro-reclamaciones/motivos").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/tienda/libro-reclamaciones").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/pagos/callback").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o
