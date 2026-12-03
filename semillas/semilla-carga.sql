@@ -105,11 +105,11 @@ SELECT id, cliente_id, codigo, canal, sede, total, estado, creado_en, actualizad
 FROM pedidos.pedido WHERE codigo LIKE 'CARGA-P%';
 
 -- Hechos del dashboard.
-INSERT INTO dashboard.hecho_pedido (pedido_id, codigo_pedido, cliente_id, canal, sede, estado, monto, creado_en, fecha_evento, ultimo_evento_id)
+INSERT INTO dashboard.hechos_pedidos (pedido_id, codigo_pedido, cliente_id, canal, sede, estado, monto, creado_en, fecha_evento, ultimo_evento_id)
 SELECT id, codigo, cliente_id, canal, sede, estado, total, creado_en, actualizado_en, md5('carga-pedido-' || id)::uuid
 FROM pedidos.pedido WHERE codigo LIKE 'CARGA-P%';
 
-INSERT INTO dashboard.hecho_venta (evento_id, pedido_id, codigo_pedido, cliente_id, tipo_cliente, canal, sede, monto, unidades, confirmado_en, anulado_en)
+INSERT INTO dashboard.hechos_ventas (evento_id, pedido_id, codigo_pedido, cliente_id, tipo_cliente, canal, sede, monto, unidades, confirmado_en, anulado_en)
 SELECT md5('carga-venta-' || p.id)::uuid, p.id, p.codigo, p.cliente_id, p.tipo_cliente, p.canal, p.sede, p.total,
        (SELECT sum(d.cantidad)::int FROM pedidos.detalle_pedido d WHERE d.pedido_id = p.id), p.confirmado_en, NULL
 FROM pedidos.pedido p WHERE p.codigo LIKE 'CARGA-P%' AND p.estado = 'ENTREGADO';
@@ -134,7 +134,7 @@ INSERT INTO crm.caso_cliente (caso_id, cliente_id, codigo_caso, codigo_libro, ti
 SELECT id, cliente_id, codigo_caso, NULL, tipo_caso, estado, NULL, motivo_descripcion, fecha_registro, actualizado_en, md5('carga-caso-' || id)::uuid
 FROM atencion.caso_atencion WHERE codigo_caso LIKE 'CARGA-K%';
 
-INSERT INTO dashboard.hecho_caso (caso_id, codigo_caso, cliente_id, tipo, motivo, estado, registrado_en, cerrado_en, fecha_evento, ultimo_evento_id)
+INSERT INTO dashboard.hechos_casos (caso_id, codigo_caso, cliente_id, tipo, motivo, estado, registrado_en, cerrado_en, fecha_evento, ultimo_evento_id)
 SELECT id, codigo_caso, cliente_id, tipo_caso, motivo_codigo, estado, fecha_registro, NULL, actualizado_en, md5('carga-caso-' || id)::uuid
 FROM atencion.caso_atencion WHERE codigo_caso LIKE 'CARGA-K%';
 
@@ -142,7 +142,7 @@ COMMIT;
 
 ANALYZE integracion.producto; ANALYZE ecommerce.producto_publicado; ANALYZE pedidos.stock_producto; ANALYZE crm.cliente;
 ANALYZE pedidos.pedido; ANALYZE pedidos.detalle_pedido; ANALYZE crm.pedido_cliente; ANALYZE atencion.caso_atencion; ANALYZE crm.caso_cliente;
-ANALYZE dashboard.hecho_pedido; ANALYZE dashboard.hecho_venta; ANALYZE dashboard.hecho_caso; ANALYZE dashboard.hecho_cliente;
+ANALYZE dashboard.hechos_pedidos; ANALYZE dashboard.hechos_ventas; ANALYZE dashboard.hechos_casos; ANALYZE dashboard.hecho_cliente;
 \echo 'Semilla de carga aplicada.'
 \endif
 
@@ -151,4 +151,4 @@ SELECT (SELECT count(*) FROM integracion.producto WHERE sku LIKE 'CARGA-%')     
        (SELECT count(*) FROM pedidos.pedido WHERE codigo LIKE 'CARGA-P%')          AS pedidos_carga,
        (SELECT count(*) FROM pedidos.detalle_pedido WHERE pedido_id > 1000000)     AS lineas_carga,
        (SELECT count(*) FROM atencion.caso_atencion WHERE codigo_caso LIKE 'CARGA-K%') AS casos_carga,
-       (SELECT count(*) FROM dashboard.hecho_venta WHERE codigo_pedido LIKE 'CARGA-P%') AS ventas_carga;
+       (SELECT count(*) FROM dashboard.hechos_ventas WHERE codigo_pedido LIKE 'CARGA-P%') AS ventas_carga;
