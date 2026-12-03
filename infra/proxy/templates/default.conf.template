@@ -1,11 +1,12 @@
-# Plantilla procesada por envsubst al iniciar el contenedor (solo ${HIGIEPRO_UPSTREAM_SERVERS}).
-# NORMAL: 1 réplica. ALTA DISPONIBILIDAD: 2 réplicas (172.28.0.10 y 172.28.0.11, vista 6.4).
+# Plantilla procesada por envsubst al iniciar el contenedor (${HIGIEPRO_UPSTREAM_SERVERS}).
+# Round-robin por defecto sobre ambas réplicas: higiepro-backend-1:8080 y higiepro-backend-2:8080 (max_fails=2 fail_timeout=4s).
 upstream higiepro_backend {
     ${HIGIEPRO_UPSTREAM_SERVERS}
     keepalive 32;
 }
 
-# T-SEG-03 / T-ECO-08: límite por IP (20 req/s, ráfaga 20) y más estricto en checkout y Libro.
+# T-SEG-03 / T-ECO-08 / V-03: límite por IP (20 req/s en /api/ y /api/tienda/) y más estricto en checkout y Libro.
+limit_req_zone $binary_remote_addr zone=api:10m      rate=20r/s;
 limit_req_zone $binary_remote_addr zone=tienda:10m   rate=20r/s;
 limit_req_zone $binary_remote_addr zone=checkout:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=libro:10m    rate=2r/s;
@@ -15,14 +16,7 @@ log_format higiepro_json escape=json '{"t":"$time_iso8601","ip":"$remote_addr","
 # Resolución dinámica para servicios opcionales (Keycloak, simuladores, laboratorio).
 resolver 127.0.0.11 valid=10s ipv6=off;
 
-server {
-    listen 80;
-    server_name _;
-    location = /salud-proxy { access_log off; default_type text/plain; return 200 "ok\n"; }
-    location / { return 301 https://$host$request_uri; }
-}
-
-# Entrada pública HTTPS (RES-08).
+# Único puerto público expuesto al exterior: HTTPS TLSv1.3 (:443, RES-08, C-06).
 server {
     listen 443 ssl;
     http2 on;
@@ -31,11 +25,6 @@ server {
     access_log /var/log/nginx/access.log higiepro_json;
     include /etc/nginx/higiepro/rutas-comunes.conf;
 
-    location /api/tienda/ {
-        limit_req zone=tienda burst=20 nodelay;
-        limit_req_status 429;
-        include /etc/nginx/higiepro/proxy-backend.conf;
-    }
     location = /api/tienda/checkout {
         limit_req zone=checkout burst=5 nodelay;
         limit_req_status 429;
@@ -48,8 +37,7 @@ server {
     }
 }
 
-# Entrada INTERNA (no publicada al host): misma configuración sin limit_req.
-# La usan k6 y el generador de tráfico del laboratorio para medir capacidad sin ruido de 429.
+# Canal INTERNO exclusivo para pruebas de carga k6 en red higiepro-net (NO publicado al host).
 server {
     listen 8443 ssl;
     http2 on;
@@ -57,8 +45,4 @@ server {
     include /etc/nginx/higiepro/tls.conf;
     access_log /var/log/nginx/access.log higiepro_json;
     include /etc/nginx/higiepro/rutas-comunes.conf;
-
-    location /api/tienda/ {
-        include /etc/nginx/higiepro/proxy-backend.conf;
-    }
 }
