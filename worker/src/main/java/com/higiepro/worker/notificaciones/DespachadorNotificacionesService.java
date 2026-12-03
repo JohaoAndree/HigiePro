@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
@@ -27,23 +27,26 @@ import java.util.concurrent.TimeUnit;
  * las envía en paralelo por el proveedor activo y registra cada intento en la bitácora (ESC-ND-08).
  * Estados visibles: ENCOLADA → ENVIANDO → ENTREGADA | PENDIENTE_REINTENTO (1, 2, 5, 10, 30 min) → FALLIDA.
  */
-@Component
-public class DespachadorNotificaciones {
-    private static final Logger log = LoggerFactory.getLogger(DespachadorNotificaciones.class);
+@Service
+public class DespachadorNotificacionesService {
+    private static final Logger log = LoggerFactory.getLogger(DespachadorNotificacionesService.class);
     private final JdbcTemplate jdbc;
     private final SelectorMensajeria selector;
     private final Parametros parametros;
     private final EstadoFuentes fuentes;
     private final ExecutorService hilos;
     private final int paralelos;
+    private final double relojFactor;
 
-    public DespachadorNotificaciones(JdbcTemplate jdbc, SelectorMensajeria selector, Parametros parametros, EstadoFuentes fuentes,
-                                     @Value("${higiepro.envios-paralelos}") int paralelos) {
+    public DespachadorNotificacionesService(JdbcTemplate jdbc, SelectorMensajeria selector, Parametros parametros, EstadoFuentes fuentes,
+                                            @Value("${higiepro.envios-paralelos}") int paralelos,
+                                            @Value("${higiepro.reloj.factor:1}") double relojFactor) {
         this.jdbc = jdbc;
         this.selector = selector;
         this.parametros = parametros;
         this.fuentes = fuentes;
         this.paralelos = paralelos;
+        this.relojFactor = Math.max(1.0, relojFactor);
         this.hilos = Executors.newFixedThreadPool(paralelos);
     }
 
@@ -93,16 +96,18 @@ public class DespachadorNotificaciones {
         } catch (Exception e) {
             int ms = (int) ((System.nanoTime() - t0) / 1_000_000);
             String motivo = e instanceof ConnectException ? "Proveedor no disponible (conexión rechazada)"
-                    : e instanceof HttpTimeoutException ? "Proveedor lento: sin respuesta en 3 s" : e.getMessage();
+                    : e instanceof HttpTimeoutException ? "Proveedor lento: sin respuesta en 2 s" : e.getMessage();
             if (intento >= parametros.maximoIntentos()) {
                 jdbc.update("UPDATE notificaciones.notificacion SET estado = 'FALLIDA', intentos = ?, proveedor = ?, ultimo_error = ?, actualizada_en = clock_timestamp() WHERE id = ?",
                         intento, proveedor.nombre(), recortar(motivo), id);
                 bitacora(id, intento, proveedor.nombre(), "FALLIDA", motivo + " — se agotaron los reintentos", ms, destinatario);
             } else {
-                Duration espera = parametros.esperaTras(intento);
+                List<Integer> cal = parametros.calendarioMinutos();
+                int minutos = cal.get(Math.min(intento, cal.size()) - 1);
+                Duration espera = Duration.ofSeconds(Math.max(1, Math.round(minutos * 60 / relojFactor)));
                 jdbc.update("UPDATE notificaciones.notificacion SET estado = 'PENDIENTE_REINTENTO', intentos = ?, proveedor = ?, ultimo_error = ?, "
-                                + "proximo_intento_en = clock_timestamp() + make_interval(secs => ?), reloj_factor = ?, actualizada_en = clock_timestamp() WHERE id = ?",
-                        intento, proveedor.nombre(), recortar(motivo), (double) espera.toSeconds(), parametros.relojFactor(), id);
+                                + "proximo_intento_en = clock_timestamp() + make_interval(secs => ?), actualizada_en = clock_timestamp() WHERE id = ?",
+                        intento, proveedor.nombre(), recortar(motivo), (double) espera.toSeconds(), id);
                 bitacora(id, intento, proveedor.nombre(), "ERROR", motivo + " — próximo intento en " + espera.toSeconds() + " s", ms, destinatario);
             }
             fuentes.falla("MENSAJERIA", e instanceof HttpTimeoutException ? "DEGRADADO" : "NO_DISPONIBLE", proveedor.nombre() + ": " + motivo);
