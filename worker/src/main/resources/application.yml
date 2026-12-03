@@ -16,6 +16,20 @@ spring:
   jackson:
     serialization:
       write-dates-as-timestamps: false
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:false}
+          starttls:
+            enable: ${SMTP_STARTTLS:false}
+          connectiontimeout: 2000
+          timeout: 2000
+          writetimeout: 2000
   task:
     scheduling:
       pool:
@@ -29,6 +43,24 @@ management:
 
 higiepro:
   instancia: ${INSTANCIA:worker}
+  reloj:
+    factor: ${HIGIEPRO_RELOJ_FACTOR:1}
+  outbox:
+    retencion-dias: ${HIGIEPRO_OUTBOX_RETENCION_DIAS:7}
+    purga-cron: ${HIGIEPRO_OUTBOX_PURGA_CRON:0 0 3 * * *}
+  reservas:
+    cron: ${HIGIEPRO_RESERVAS_CRON:0 * * * * *}
+  stock:
+    sync-ms: ${HIGIEPRO_STOCK_SYNC_MS:300000}
+  mensajeria:
+    modo: ${HIGIEPRO_MENSAJERIA_MODO:smtp}
+    remitente: ${SMTP_FROM:notificaciones@higiepro.example}
+  inventario:
+    legado-url: ${INVENTARIO_LEGADO_URL:http://localhost:7001}
+    wms-url: ${INVENTARIO_WMS_URL:http://localhost:7002}
+  resilience:
+    timeout-ms: ${RESILIENCE_TIMEOUT_MS:2000}
+    bulkhead-max: ${RESILIENCE_BULKHEAD_MAX:10}
   mensajeria-a-url: ${MENSAJERIA_A_URL:http://localhost:7101}
   mensajeria-b-url: ${MENSAJERIA_B_URL:http://localhost:7102}
   facturacion-url: ${FACTURACION_URL:http://localhost:7201}

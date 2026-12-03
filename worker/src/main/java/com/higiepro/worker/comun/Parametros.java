@@ -1,5 +1,6 @@
 package com.higiepro.worker.comun;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,12 +14,14 @@ import java.util.Map;
 @Component
 public class Parametros {
     private final JdbcTemplate jdbc;
+    private final double relojFactor;
     private volatile Map<String, String> valores = Map.of();
     private volatile Map<String, String> adaptadores = Map.of();
     private volatile long cargado = 0;
 
-    public Parametros(JdbcTemplate jdbc) {
+    public Parametros(JdbcTemplate jdbc, @Value("${higiepro.reloj.factor:1}") double relojFactor) {
         this.jdbc = jdbc;
+        this.relojFactor = Math.max(1.0, relojFactor);
     }
 
     private synchronized void recargar() {
@@ -37,11 +40,15 @@ public class Parametros {
     }
 
     public double relojFactor() {
+        return relojFactor;
+    }
+
+    public int reservaWebMinutos() {
         recargar();
         try {
-            return Math.max(1, Double.parseDouble(valores.getOrDefault("RELOJ_FACTOR", "1")));
+            return Integer.parseInt(valores.getOrDefault("RESERVA_WEB_MINUTOS", "30"));
         } catch (NumberFormatException e) {
-            return 1;
+            return 30;
         }
     }
 
