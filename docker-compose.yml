@@ -61,7 +61,7 @@ services:
         ipv4_address: 172.28.0.5
 
   higiepro-auth:
-    image: quay.io/keycloak/keycloak:24.0
+    image: quay.io/keycloak/keycloak:25.0
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     mem_limit: 1200m
@@ -70,9 +70,8 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       KC_HTTP_RELATIVE_PATH: /auth
       KC_HTTP_ENABLED: "true"
-      KC_HOSTNAME_URL: ${HIGIEPRO_URL_PUBLICA}/auth
-      KC_HOSTNAME_ADMIN_URL: ${HIGIEPRO_URL_PUBLICA}/auth
-      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
+      KC_HOSTNAME: ${HIGIEPRO_URL_PUBLICA}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
       TZ: America/Lima
@@ -80,7 +79,7 @@ services:
       - keycloak_data:/opt/keycloak/data
       - ./infra/keycloak/realm-higiepro.json:/opt/keycloak/data/import/realm-higiepro.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -134,6 +133,7 @@ services:
       HIGIEPRO_MENSAJERIA_MODO: ${HIGIEPRO_MENSAJERIA_MODO:-smtp}
       SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-higiepro-mailpit}
       SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
       INSTANCIA: worker
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -Duser.timezone=America/Lima"
     healthcheck:
