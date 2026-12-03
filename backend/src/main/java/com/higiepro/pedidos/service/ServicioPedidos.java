@@ -100,7 +100,6 @@ public class ServicioPedidos {
     }
 
     // ------------------------------------------------------------------ RF2.1 – RF2.3
-    @Transactional
     public Map<String, Object> crear(SolicitudPedido s) {
         ClienteResumen c = clientes.obtener(s.clienteId())
                 .orElseThrow(() -> ErrorNegocio.invalido("CLIENTE_NO_EXISTE", "El cliente " + s.clienteId() + " no está registrado en el CRM"));
@@ -111,13 +110,16 @@ public class ServicioPedidos {
         String usuario = UsuarioActual.nombre();
         String canal = s.canal() == null ? "B2B" : s.canal();
         String sede = s.sede() == null ? c.ciudad() : s.sede();
-        Pedido p = new Pedido(siguienteId(), nuevoCodigo(), c.id(), c.razonSocial(), c.tipoCliente(), canal, sede, descuento, s.observacion(), usuario);
-        lineas.forEach((sku, cant) -> p.agregarDetalle(detalle(productos.get(sku), cant, descuento)));
-        em.persist(p);
-        em.flush();
-        historial.registrar(p.getId(), null, EstadoPedido.PENDIENTE.name(), usuario, canal, "Registro del pedido");
-        outbox.publicar(Outbox.Esquema.pedidos, "PedidoRegistrado", "PEDIDO", p.getId(), payload(p, usuario), usuario);
-        return detalle(p.getId());
+        Long pedidoId = tx.execute(st -> {
+            Pedido p = new Pedido(siguienteId(), nuevoCodigo(), c.id(), c.razonSocial(), c.tipoCliente(), canal, sede, descuento, s.observacion(), usuario);
+            lineas.forEach((sku, cant) -> p.agregarDetalle(detalle(productos.get(sku), cant, descuento)));
+            em.persist(p);
+            em.flush();
+            historial.registrar(p.getId(), null, EstadoPedido.PENDIENTE.name(), usuario, canal, "Registro del pedido");
+            outbox.publicar(Outbox.Esquema.pedidos, "PedidoRegistrado", "PEDIDO", p.getId(), payload(p, c.correo(), usuario), usuario);
+            return p.getId();
+        });
+        return detalle(pedidoId);
     }
 
     // ------------------------------------------------------------------ RF2.6 (ESC-PED-05)
@@ -169,6 +171,13 @@ public class ServicioPedidos {
         }
         if (foto.skus().isEmpty()) throw ErrorNegocio.invalido("SIN_PRODUCTOS", "El pedido no tiene productos");
 
+        // Lecturas externas (CRM e inventario legado) FUERA de la transacción de escritura (C-04, ESCC-09).
+        ClienteResumen cliente = clientes.obtener(foto.clienteId())
+                .orElseThrow(() -> ErrorNegocio.conflicto("CLIENTE_NO_EXISTE", "Cliente inexistente"));
+        if (!cliente.activo()) throw ErrorNegocio.conflicto("CLIENTE_INACTIVO", "El cliente " + cliente.codigo() + " está INACTIVO");
+        BigDecimal lineaCredito = clientes.condiciones(foto.clienteId())
+                .map(ConsultaClientes.CondicionesComerciales::lineaCredito).orElse(BigDecimal.ZERO);
+
         // 1) Stock vigente del legado FUERA de la transacción (no se retienen bloqueos esperando la red).
         VerificadorInventario.Verificacion v = verificador.verificar(foto.skus(), foto.sede());
         try {
@@ -181,9 +190,7 @@ public class ServicioPedidos {
                 if (p.getEstado() != EstadoPedido.PENDIENTE) {
                     throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "El pedido está " + p.getEstado() + " y no puede confirmarse");
                 }
-                ClienteResumen c = clientes.obtener(p.getClienteId()).orElseThrow(() -> ErrorNegocio.conflicto("CLIENTE_NO_EXISTE", "Cliente inexistente"));
-                if (!c.activo()) throw ErrorNegocio.conflicto("CLIENTE_INACTIVO", "El cliente " + c.codigo() + " está INACTIVO");
-                validarCredito(p);
+                validarCredito(p, lineaCredito);
                 List<DetallePedido> lineas = new ArrayList<>(p.getDetalles());
                 lineas.sort(Comparator.comparing(DetallePedido::getSku));
                 List<Map<String, Object>> faltantes = new ArrayList<>();
@@ -201,7 +208,7 @@ public class ServicioPedidos {
                 historial.registrar(id, EstadoPedido.PENDIENTE.name(), destino.name(), usuario, p.getCanal(),
                         destino == EstadoPedido.CONFIRMADO ? "Reserva atómica aprobada (stock verificado con " + v.adaptador() + ")"
                                 : "Inventario no disponible (" + v.motivo() + "): reserva sobre la copia local, pendiente de verificación");
-                Map<String, Object> pl = payload(p, usuario);
+                Map<String, Object> pl = payload(p, cliente.correo(), usuario);
                 UUID evento;
                 if (destino == EstadoPedido.CONFIRMADO) {
                     pl.put("fechaConfirmacion", p.getConfirmadoEn());
@@ -241,17 +248,15 @@ public class ServicioPedidos {
         }
     }
 
-    private void validarCredito(Pedido p) {
-        clientes.condiciones(p.getClienteId()).ifPresent(cond -> {
-            if (cond.lineaCredito() == null || cond.lineaCredito().signum() <= 0) return; // sin línea asignada: pago contado
-            BigDecimal expuesto = jdbc.queryForObject("SELECT coalesce(sum(total),0) FROM pedidos.pedido WHERE cliente_id = :c AND canal <> 'ECOMMERCE' "
-                    + "AND estado IN ('CONFIRMADO','EN_PREPARACION','DESPACHADO','PENDIENTE_VERIFICACION') AND id <> :p", Map.of("c", p.getClienteId(), "p", p.getId()), BigDecimal.class);
-            BigDecimal requerido = (expuesto == null ? BigDecimal.ZERO : expuesto).add(p.getTotal());
-            if (requerido.compareTo(cond.lineaCredito()) > 0) {
-                throw ErrorNegocio.conflicto("CREDITO_INSUFICIENTE", "La línea de crédito (S/ " + cond.lineaCredito() + ") no cubre el pedido: comprometido S/ " + expuesto + " + S/ " + p.getTotal(),
-                        Map.of("lineaCredito", cond.lineaCredito(), "comprometido", expuesto == null ? BigDecimal.ZERO : expuesto, "pedido", p.getTotal()));
-            }
-        });
+    private void validarCredito(Pedido p, BigDecimal lineaCredito) {
+        if (lineaCredito == null || lineaCredito.signum() <= 0) return; // sin línea asignada: pago contado
+        BigDecimal expuesto = jdbc.queryForObject("SELECT coalesce(sum(total),0) FROM pedidos.pedido WHERE cliente_id = :c AND canal <> 'ECOMMERCE' "
+                + "AND estado IN ('CONFIRMADO','EN_PREPARACION','DESPACHADO','PENDIENTE_VERIFICACION') AND id <> :p", Map.of("c", p.getClienteId(), "p", p.getId()), BigDecimal.class);
+        BigDecimal requerido = (expuesto == null ? BigDecimal.ZERO : expuesto).add(p.getTotal());
+        if (requerido.compareTo(lineaCredito) > 0) {
+            throw ErrorNegocio.conflicto("CREDITO_INSUFICIENTE", "La línea de crédito (S/ " + lineaCredito + ") no cubre el pedido: comprometido S/ " + expuesto + " + S/ " + p.getTotal(),
+                    Map.of("lineaCredito", lineaCredito, "comprometido", expuesto == null ? BigDecimal.ZERO : expuesto, "pedido", p.getTotal()));
+        }
     }
 
     // ------------------------------------------------------------------ RF2.9 (ESCC-14)
@@ -263,6 +268,8 @@ public class ServicioPedidos {
             throw ErrorNegocio.invalido("ESTADO_DESCONOCIDO", "Estado desconocido: " + c.estado());
         }
         String usuario = UsuarioActual.nombre();
+        Long clienteId = txLectura.execute(st -> repo.findById(id).orElseThrow(() -> noExiste(id)).getClienteId());
+        String correo = clienteId == null ? null : clientes.obtener(clienteId).map(ClienteResumen::correo).orElse(null);
         List<ReservaStockService.Reserva> consumidas = new ArrayList<>();
         final EstadoPedido destinoFinal = destino;
         Map<String, Object> r = tx.execute(st -> {
@@ -292,7 +299,7 @@ public class ServicioPedidos {
             p.cambiarEstado(destinoFinal, usuario);
             em.flush();
             historial.registrar(id, origen.name(), destinoFinal.name(), usuario, "BACKOFFICE", motivo);
-            Map<String, Object> pl = payload(p, usuario);
+            Map<String, Object> pl = payload(p, correo, usuario);
             pl.put("estadoAnterior", origen.name());
             pl.put("estadoNuevo", destinoFinal.name());
             pl.put("motivo", motivo);
@@ -375,7 +382,7 @@ public class ServicioPedidos {
         m.put("reservas", stock.reservasDe(id));
         m.put("historial", historial.de(id));
         m.put("rechazos", jdbc.queryForList("SELECT id, operacion, motivo, usuario, detalle::text AS detalle, instancia, creado_en FROM pedidos.intento_rechazado WHERE pedido_id = :p ORDER BY id DESC LIMIT 20", Map.of("p", id)));
-        m.put("eventos", jdbc.queryForList("SELECT id, tipo, estado, creado_en, publicado_en, reprocesos FROM pedidos.outbox_evento WHERE agregado_id = :a ORDER BY creado_en", Map.of("a", String.valueOf(id))));
+        m.put("eventos", jdbc.queryForList("SELECT id, tipo_evento, version_payload, estado, creado_en, publicado_en, reprocesos FROM pedidos.outbox_evento WHERE agregado_id = :a ORDER BY creado_en", Map.of("a", String.valueOf(id))));
         return m;
     }
 
@@ -480,12 +487,13 @@ public class ServicioPedidos {
         return m;
     }
 
-    Map<String, Object> payload(Pedido p, String usuario) {
+    Map<String, Object> payload(Pedido p, String correo, String usuario) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("pedidoId", p.getId());
         m.put("codigo", p.getCodigo());
         m.put("clienteId", p.getClienteId());
         m.put("clienteNombre", p.getClienteNombre());
+        if (correo != null) m.put("correo", correo);
         m.put("tipoCliente", p.getTipoCliente());
         m.put("canal", p.getCanal());
         m.put("sede", p.getSede());

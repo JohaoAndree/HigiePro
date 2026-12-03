@@ -1,5 +1,6 @@
 package com.higiepro.pedidos.service;
 
+import com.higiepro.clientes.api.ConsultaClientes;
 import com.higiepro.comun.Outbox;
 import com.higiepro.integracion.api.PuertoInventario;
 import com.higiepro.pedidos.domain.DetallePedido;
@@ -34,12 +35,13 @@ public class ConciliadorVerificacion {
     private final HistorialPedidos historial;
     private final Outbox outbox;
     private final ServicioPedidos pedidos;
+    private final ConsultaClientes clientes;
     private final TransactionTemplate tx;
     private final com.higiepro.comun.BloqueoConsultivo bloqueo;
 
     public ConciliadorVerificacion(JdbcTemplate jdbc, PedidoRepositorio repo, EntityManager em, PuertoInventario inventario, ReservaStockService stock,
-                                   HistorialPedidos historial, Outbox outbox, ServicioPedidos pedidos, PlatformTransactionManager tm,
-                                   com.higiepro.comun.BloqueoConsultivo bloqueo) {
+                                   HistorialPedidos historial, Outbox outbox, ServicioPedidos pedidos, ConsultaClientes clientes,
+                                   PlatformTransactionManager tm, com.higiepro.comun.BloqueoConsultivo bloqueo) {
         this.bloqueo = bloqueo;
         this.jdbc = jdbc;
         this.repo = repo;
@@ -49,6 +51,7 @@ public class ConciliadorVerificacion {
         this.historial = historial;
         this.outbox = outbox;
         this.pedidos = pedidos;
+        this.clientes = clientes;
         this.tx = new TransactionTemplate(tm);
     }
 
@@ -70,8 +73,10 @@ public class ConciliadorVerificacion {
     }
 
     void conciliarUno(long id) {
-        Map<String, Object> foto = jdbc.queryForMap("SELECT sede FROM pedidos.pedido WHERE id = ?", id);
+        Map<String, Object> foto = jdbc.queryForMap("SELECT sede, cliente_id FROM pedidos.pedido WHERE id = ?", id);
         String sede = (String) foto.get("sede");
+        long clienteId = ((Number) foto.get("cliente_id")).longValue();
+        String correo = clientes.obtener(clienteId).map(ConsultaClientes.ClienteResumen::correo).orElse(null);
         List<String> skus = jdbc.queryForList("SELECT sku FROM pedidos.detalle_pedido WHERE pedido_id = ? ORDER BY sku", String.class, id);
         PuertoInventario.ConsultaFisico c = inventario.consultarFisico(skus, sede);
         boolean respaldado = true;
@@ -90,7 +95,7 @@ public class ConciliadorVerificacion {
                 em.flush();
                 historial.registrar(id, EstadoPedido.PENDIENTE_VERIFICACION.name(), EstadoPedido.CONFIRMADO.name(), "sistema", "SISTEMA",
                         "Inventario recuperado: stock verificado con " + c.adaptador());
-                Map<String, Object> pl = pedidos.payload(p, "sistema");
+                Map<String, Object> pl = pedidos.payload(p, correo, "sistema");
                 pl.put("fechaConfirmacion", p.getConfirmadoEn());
                 outbox.publicar(Outbox.Esquema.pedidos, "PedidoConfirmado", "PEDIDO", id, pl, "sistema");
             } else {
@@ -101,7 +106,7 @@ public class ConciliadorVerificacion {
                 em.flush();
                 historial.registrar(id, EstadoPedido.PENDIENTE_VERIFICACION.name(), EstadoPedido.CANCELADO.name(), "sistema", "SISTEMA",
                         "El inventario recuperado no respalda la reserva; se libera");
-                Map<String, Object> pl = pedidos.payload(p, "sistema");
+                Map<String, Object> pl = pedidos.payload(p, correo, "sistema");
                 pl.put("estadoAnterior", EstadoPedido.PENDIENTE_VERIFICACION.name());
                 pl.put("estadoNuevo", EstadoPedido.CANCELADO.name());
                 outbox.publicar(Outbox.Esquema.pedidos, "PedidoEstadoCambiado", "PEDIDO", id, pl, "sistema");
