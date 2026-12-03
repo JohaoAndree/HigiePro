@@ -41,7 +41,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/integracion")
 public class IntegracionController {
-    private static final Set<String> PARAMETROS_EDITABLES = Set.of("RELOJ_FACTOR", "RESERVA_WEB_MINUTOS");
+    private static final Set<String> PARAMETROS_EDITABLES = Set.of("RESERVA_WEB_MINUTOS");
     private final JdbcTemplate jdbc;
     private final ConfigProveedores config;
     private final PuertoInventario inventario;
@@ -186,11 +186,11 @@ public class IntegracionController {
                                              @RequestParam(defaultValue = "50") int limite) {
         List<Map<String, Object>> r = new ArrayList<>();
         for (String esquema : List.of("pedidos", "atencion", "crm")) {
-            StringBuilder sql = new StringBuilder("SELECT '" + esquema + "' AS modulo, id, tipo, agregado_tipo, agregado_id, estado, intentos, reprocesos, usuario, instancia, creado_en, publicado_en, payload::text AS payload FROM "
+            StringBuilder sql = new StringBuilder("SELECT '" + esquema + "' AS modulo, id, tipo_evento, version_payload, agregado_tipo, agregado_id, estado, intentos, reprocesos, usuario, instancia, creado_en, publicado_en, payload::text AS payload FROM "
                     + esquema + ".outbox_evento WHERE 1=1");
             List<Object> args = new ArrayList<>();
             if (agregadoId != null && !agregadoId.isBlank()) { sql.append(" AND agregado_id = ?"); args.add(agregadoId); }
-            if (tipo != null && !tipo.isBlank()) { sql.append(" AND tipo = ?"); args.add(tipo); }
+            if (tipo != null && !tipo.isBlank()) { sql.append(" AND tipo_evento = ?"); args.add(tipo); }
             sql.append(" ORDER BY creado_en DESC LIMIT ?");
             args.add(Math.min(Math.max(limite, 1), 500));
             r.addAll(jdbc.queryForList(sql.toString(), args.toArray()));
