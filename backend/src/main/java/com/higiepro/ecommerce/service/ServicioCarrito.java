@@ -46,21 +46,28 @@ public class ServicioCarrito {
             throw ErrorNegocio.conflicto("CANTIDAD_SUPERA_DISPONIBLE", "Solo hay " + Math.max(0, d.disponible()) + " " + pm.unidad() + "(s) disponibles de " + pm.nombre(),
                     Map.of("sku", sku, "disponible", Math.max(0, d.disponible())));
         }
-        jdbc.update("INSERT INTO ecommerce.item_carrito (cliente_id, sku, cantidad, precio_visto) VALUES (:c, :s, :q, :p) "
-                        + "ON CONFLICT (cliente_id, sku) DO UPDATE SET cantidad = EXCLUDED.cantidad, precio_visto = EXCLUDED.precio_visto, actualizado_en = clock_timestamp()",
-                new MapSqlParameterSource("c", clienteId).addValue("s", sku).addValue("q", cantidad).addValue("p", pm.precioVigente()));
+        Long carritoId = jdbc.queryForObject(
+                "INSERT INTO ecommerce.carrito (cliente_id) VALUES (:c) "
+                        + "ON CONFLICT (cliente_id) DO UPDATE SET actualizado_en = clock_timestamp() RETURNING id",
+                Map.of("c", clienteId), Long.class);
+        jdbc.update("INSERT INTO ecommerce.item_carrito (carrito_id, cliente_id, sku, cantidad, precio_visto) VALUES (:cid, :c, :s, :q, :p) "
+                        + "ON CONFLICT (cliente_id, sku) DO UPDATE SET carrito_id = EXCLUDED.carrito_id, cantidad = EXCLUDED.cantidad, "
+                        + "precio_visto = EXCLUDED.precio_visto, actualizado_en = clock_timestamp()",
+                new MapSqlParameterSource("cid", carritoId).addValue("c", clienteId).addValue("s", sku).addValue("q", cantidad).addValue("p", pm.precioVigente()));
         return ver(clienteId, sede);
     }
 
     @Transactional
     public Map<String, Object> quitar(long clienteId, String sku, String sede) {
         jdbc.update("DELETE FROM ecommerce.item_carrito WHERE cliente_id = :c AND sku = :s", Map.of("c", clienteId, "s", sku));
+        jdbc.update("UPDATE ecommerce.carrito SET actualizado_en = clock_timestamp() WHERE cliente_id = :c", Map.of("c", clienteId));
         return ver(clienteId, sede);
     }
 
     @Transactional
     public void vaciar(long clienteId) {
         jdbc.update("DELETE FROM ecommerce.item_carrito WHERE cliente_id = :c", Map.of("c", clienteId));
+        jdbc.update("UPDATE ecommerce.carrito SET actualizado_en = clock_timestamp() WHERE cliente_id = :c", Map.of("c", clienteId));
     }
 
     /** Carrito con precio vigente y disponibilidad recalculados en el servidor (nunca confía en el navegador). */
