@@ -1,7 +1,6 @@
-# HigiePro — Demo grupal (arquitectura 4.6 / 6.4 / 7.1).
-# Servicios de negocio: proxy, auth, backend (1–2 réplicas), worker, db.
-# Simuladores locales de sistemas externos: higiepro-simuladores (claramente identificados).
-# Controles técnicos de la demo (separados del negocio): higiepro-laboratorio (perfil "lab") y k6 (perfil "carga").
+# HigiePro — Orquestación (arquitectura 10.2 / 10.4 / 11.1).
+# 6 contenedores core activos por defecto: proxy, auth, backend-1, backend-2, worker, db.
+# Servicios auxiliares aislados en perfiles: "demo" (simuladores, mailpit, laboratorio) y "test" (k6).
 name: higiepro
 
 x-backend: &backend
@@ -51,6 +50,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/db/backups:/backups
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U higiepro -d higiepro"]
       interval: 5s
@@ -77,6 +77,7 @@ services:
       KC_HEALTH_ENABLED: "true"
       TZ: America/Lima
     volumes:
+      - keycloak_data:/opt/keycloak/data
       - ./infra/keycloak/realm-higiepro.json:/opt/keycloak/data/import/realm-higiepro.json:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
@@ -125,6 +126,14 @@ services:
       MENSAJERIA_B_URL: http://higiepro-simuladores:7102
       FACTURACION_URL: http://higiepro-simuladores:7201
       INVENTARIO_SALUD_URL: http://higiepro-simuladores:7001/salud
+      INVENTARIO_LEGADO_URL: http://higiepro-simuladores:7001
+      INVENTARIO_WMS_URL: http://higiepro-simuladores:7002
+      HIGIEPRO_STOCK_SYNC_MS: "300000"
+      HIGIEPRO_DEMO_HABILITADA: "false"
+      HIGIEPRO_RELOJ_FACTOR: "1"
+      HIGIEPRO_MENSAJERIA_MODO: ${HIGIEPRO_MENSAJERIA_MODO:-smtp}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-higiepro-mailpit}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
       INSTANCIA: worker
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -Duser.timezone=America/Lima"
     healthcheck:
@@ -141,6 +150,7 @@ services:
     build:
       context: ./simuladores
     image: higiepro/simuladores:local
+    profiles: ["demo"]
     restart: unless-stopped
     mem_limit: 256m
     environment:
@@ -153,6 +163,15 @@ services:
     networks:
       higiepro-net:
         ipv4_address: 172.28.0.30
+
+  higiepro-mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["demo"]
+    restart: unless-stopped
+    mem_limit: 128m
+    networks:
+      higiepro-net:
+        ipv4_address: 172.28.0.35
 
   higiepro-proxy:
     build:
@@ -185,7 +204,7 @@ services:
     build:
       context: ./laboratorio
     image: higiepro/laboratorio:local
-    profiles: ["lab"]
+    profiles: ["demo"]
     restart: unless-stopped
     mem_limit: 384m
     depends_on:
@@ -216,7 +235,7 @@ services:
 
   k6:
     image: grafana/k6:0.50.0
-    profiles: ["carga"]
+    profiles: ["test"]
     environment:
       K6_INSECURE_SKIP_TLS_VERIFY: "true"
       BASE_URL: https://higiepro-proxy:8443
@@ -238,3 +257,5 @@ networks:
 volumes:
   pgdata:
     name: higiepro-pgdata
+  keycloak_data:
+    name: higiepro-keycloak-data
