@@ -1,5 +1,6 @@
 package com.higiepro.comun;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -8,16 +9,18 @@ import java.util.Map;
 
 /**
  * Parámetros operativos enlazados en ejecución (integracion.parametro), con una copia en memoria de 3 s.
- * RELOJ_FACTOR > 1 activa el reloj acelerado de la demo y se muestra en las interfaces y evidencias.
+ * El factor de reloj se configura mediante la propiedad higiepro.reloj.factor (1 = tiempo real).
  */
 @Component
 public class Parametros {
     private final JdbcTemplate jdbc;
+    private final double relojFactor;
     private volatile Map<String, String> cache = Map.of();
     private volatile long cargadoEn = 0;
 
-    public Parametros(JdbcTemplate jdbc) {
+    public Parametros(JdbcTemplate jdbc, @Value("${higiepro.reloj.factor:1}") double relojFactor) {
         this.jdbc = jdbc;
+        this.relojFactor = relojFactor < 1 ? 1 : relojFactor;
     }
 
     private Map<String, String> valores() {
@@ -38,12 +41,7 @@ public class Parametros {
     }
 
     public double relojFactor() {
-        try {
-            double f = Double.parseDouble(texto("RELOJ_FACTOR", "1"));
-            return f < 1 ? 1 : f;
-        } catch (NumberFormatException e) {
-            return 1;
-        }
+        return relojFactor;
     }
 
     public int reservaWebMinutos() {
