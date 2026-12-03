@@ -30,7 +30,7 @@ public class ServicioNotificaciones {
                                    @NotNull LocalDate vigenteHasta) {}
 
     private static final String COLUMNAS = "n.id, n.evento_id, n.canal, n.tipo, n.categoria, n.cliente_id, n.destinatario, n.asunto, n.cuerpo, n.referencia, n.estado, "
-            + "n.intentos, n.proximo_intento_en, n.ultimo_error, n.proveedor, n.id_mensaje_proveedor, n.reloj_factor, n.evento_creado_en, n.encolada_en, n.entregada_en, "
+            + "n.intentos, n.proximo_intento_en, n.ultimo_error, n.proveedor, n.id_mensaje_proveedor, n.evento_creado_en, n.encolada_en, n.entregada_en, "
             + "round(extract(epoch FROM (n.encolada_en - n.evento_creado_en)) * 1000) AS ms_evento_a_cola";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -105,10 +105,10 @@ public class ServicioNotificaciones {
                 continue;
             }
             UUID evento = UUID.nameUUIDFromBytes(("campana-" + campana + "-cliente-" + c.id()).getBytes(StandardCharsets.UTF_8));
-            encoladas += jdbc.update("INSERT INTO notificaciones.notificacion (evento_id, canal, tipo, categoria, prioridad, cliente_id, destinatario, asunto, cuerpo, referencia, estado, reloj_factor, evento_creado_en) "
-                            + "VALUES (:e, 'EMAIL', 'PROMOCION', 'PROMOCIONAL', 5, :c, :d, :a, :m, :r, 'ENCOLADA', :f, clock_timestamp()) ON CONFLICT (evento_id, canal) DO NOTHING",
+            encoladas += jdbc.update("INSERT INTO notificaciones.notificacion (evento_id, canal, tipo, categoria, prioridad, cliente_id, destinatario, asunto, cuerpo, referencia, estado, evento_creado_en) "
+                            + "VALUES (:e, 'EMAIL', 'PROMOCION', 'PROMOCIONAL', 5, :c, :d, :a, :m, :r, 'ENCOLADA', clock_timestamp()) ON CONFLICT (evento_id, canal) DO NOTHING",
                     new MapSqlParameterSource("e", evento).addValue("c", c.id()).addValue("d", c.correo()).addValue("a", s.asunto())
-                            .addValue("m", "Hola " + c.razonSocial() + ": " + s.mensaje()).addValue("r", "CAMPANA-" + campana).addValue("f", parametros.relojFactor()));
+                            .addValue("m", "Hola " + c.razonSocial() + ": " + s.mensaje()).addValue("r", "CAMPANA-" + campana));
         }
         jdbc.update("UPDATE notificaciones.campana SET destinatarios = :d, omitidos_sin_consentimiento = :o WHERE id = :id",
                 Map.of("d", encoladas, "o", omitidas, "id", campana));
