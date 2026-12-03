@@ -1,5 +1,7 @@
 package com.higiepro.pedidos.service;
 
+import com.higiepro.clientes.api.ConsultaClientes;
+import com.higiepro.clientes.api.ConsultaClientes.ClienteResumen;
 import com.higiepro.comun.ErrorNegocio;
 import com.higiepro.comun.Instancia;
 import com.higiepro.comun.Outbox;
@@ -13,6 +15,7 @@ import com.higiepro.pedidos.domain.Pedido;
 import com.higiepro.pedidos.domain.PedidoRepositorio;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,15 +54,20 @@ public class ServicioPedidosWeb implements GestionPedidos {
     private final RegistroRechazos rechazos;
     private final VerificadorInventario verificador;
     private final ServicioPedidos pedidos;
+    private final ConsultaClientes clientes;
     private final Parametros parametros;
     private final Instancia instancia;
     private final TransactionTemplate tx;
+    private final TransactionTemplate txLectura;
     private final int horasClave;
+    private final double relojFactor;
 
     public ServicioPedidosWeb(PedidoRepositorio repo, EntityManager em, NamedParameterJdbcTemplate jdbc, CatalogoMaestro catalogo,
                               ReservaStockService stock, HistorialPedidos historial, Outbox outbox, RegistroRechazos rechazos,
-                              VerificadorInventario verificador, ServicioPedidos pedidos, Parametros parametros, Instancia instancia,
-                              PlatformTransactionManager tm, @Value("${higiepro.clave-operacion-horas}") int horasClave) {
+                              VerificadorInventario verificador, ServicioPedidos pedidos, ConsultaClientes clientes,
+                              Parametros parametros, Instancia instancia, PlatformTransactionManager tm,
+                              @Value("${higiepro.clave-operacion-horas}") int horasClave,
+                              @Value("${higiepro.reloj.factor:1}") double relojFactor) {
         this.repo = repo;
         this.em = em;
         this.jdbc = jdbc;
@@ -70,10 +78,14 @@ public class ServicioPedidosWeb implements GestionPedidos {
         this.rechazos = rechazos;
         this.verificador = verificador;
         this.pedidos = pedidos;
+        this.clientes = clientes;
         this.parametros = parametros;
         this.instancia = instancia;
         this.tx = new TransactionTemplate(tm);
+        this.txLectura = new TransactionTemplate(tm);
+        this.txLectura.setReadOnly(true);
         this.horasClave = horasClave;
+        this.relojFactor = relojFactor < 1 ? 1 : relojFactor;
     }
 
     private record Clave(String clave, long pedidoId, long clienteId, String huella, int usos) {}
@@ -117,6 +129,9 @@ public class ServicioPedidosWeb implements GestionPedidos {
         }
         List<String> skus = lineas.stream().map(LineaSolicitada::sku).toList();
         VerificadorInventario.Verificacion v = verificador.verificar(skus, s.sede());
+        String correo = (s.clienteCorreo() != null && !s.clienteCorreo().isBlank())
+                ? s.clienteCorreo()
+                : clientes.obtener(s.clienteId()).map(ClienteResumen::correo).orElse(null);
 
         Intento intento;
         try {
@@ -155,16 +170,19 @@ public class ServicioPedidosWeb implements GestionPedidos {
                 p.setStockVerificado(v.verificado());
                 p.cambiarEstado(EstadoPedido.PENDIENTE_PAGO, s.usuario());
                 em.flush();
-                double factor = parametros.relojFactor();
                 historial.registrar(pedidoId, EstadoPedido.PENDIENTE.name(), EstadoPedido.PENDIENTE_PAGO.name(), s.usuario(), "ECOMMERCE",
-                        "Reserva temporal de " + parametros.reservaWebMinutos() + " min" + (factor > 1 ? " (reloj de demo ×" + factor + ": " + vigencia + " s)" : ""));
-                Map<String, Object> pl = pedidos.payload(p, s.usuario());
+                        "Reserva temporal de " + parametros.reservaWebMinutos() + " min" + (relojFactor > 1 ? " (reloj ×" + relojFactor + ": " + vigencia + " s)" : ""));
+                Map<String, Object> pl = pedidos.payload(p, correo, s.usuario());
                 pl.put("claveOperacion", s.claveOperacion());
                 pl.put("vencePagoEn", vence);
                 outbox.publicar(Outbox.Esquema.pedidos, "PedidoRegistrado", "PEDIDO", pedidoId, pl, s.usuario());
                 outbox.publicar(Outbox.Esquema.pedidos, "StockReservado", "PEDIDO", pedidoId, pedidos.itemsPayload(p), s.usuario());
                 return new Intento(new ResultadoPedidoWeb(resumen(p), false, 1, marca, v.comoMapa()), false);
             });
+        } catch (DataIntegrityViolationException e) {
+            Optional<Clave> yaRegistrada = buscarClave(s.claveOperacion());
+            if (yaRegistrada.isPresent()) return manejarRepetida(yaRegistrada.get(), huella, s);
+            throw e;
         } catch (StockInsuficiente e) {
             Map<String, Object> det = new LinkedHashMap<>();
             det.put("faltantes", e.faltantes());
@@ -219,53 +237,59 @@ public class ServicioPedidosWeb implements GestionPedidos {
 
     // ------------------------------------------------------------------ pago (callback de la pasarela, vía E-commerce)
     @Override
-    @Transactional
     public ResultadoTransicion confirmarPagoAprobado(long pedidoId, String referenciaPago) {
-        Pedido p = repo.bloquear(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId));
-        EstadoPedido origen = p.getEstado();
-        if (origen != EstadoPedido.PENDIENTE_PAGO) {
-            String resultado = origen == EstadoPedido.CANCELADO ? "PAGO_TARDIO_PEDIDO_CANCELADO" : "SIN_CAMBIOS";
-            return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), origen.name(), resultado);
-        }
-        EstadoPedido destino = p.isStockVerificado() ? EstadoPedido.CONFIRMADO : EstadoPedido.PENDIENTE_VERIFICACION;
-        stock.quitarVencimiento(pedidoId);
-        if (destino == EstadoPedido.CONFIRMADO) p.setConfirmadoEn(OffsetDateTime.now());
-        p.cambiarEstado(destino, "pasarela");
-        em.flush();
-        historial.registrar(pedidoId, origen.name(), destino.name(), "pasarela", "INTEGRACION", "Pago aprobado por la pasarela (ficticia), ref " + referenciaPago);
-        Map<String, Object> pl = pedidos.payload(p, "pasarela");
-        pl.put("referenciaPago", referenciaPago);
-        if (destino == EstadoPedido.CONFIRMADO) {
-            pl.put("fechaConfirmacion", p.getConfirmadoEn());
-            outbox.publicar(Outbox.Esquema.pedidos, "PedidoConfirmado", "PEDIDO", pedidoId, pl, "pasarela");
-        } else {
-            pl.put("estadoAnterior", origen.name());
-            pl.put("estadoNuevo", destino.name());
-            outbox.publicar(Outbox.Esquema.pedidos, "PedidoEstadoCambiado", "PEDIDO", pedidoId, pl, "pasarela");
-        }
-        return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), destino.name(), "APLICADO");
+        Long clienteId = txLectura.execute(st -> repo.findById(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId)).getClienteId());
+        String correo = clienteId == null ? null : clientes.obtener(clienteId).map(ClienteResumen::correo).orElse(null);
+        return tx.execute(st -> {
+            Pedido p = repo.bloquear(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId));
+            EstadoPedido origen = p.getEstado();
+            if (origen != EstadoPedido.PENDIENTE_PAGO) {
+                String resultado = origen == EstadoPedido.CANCELADO ? "PAGO_TARDIO_PEDIDO_CANCELADO" : "SIN_CAMBIOS";
+                return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), origen.name(), resultado);
+            }
+            EstadoPedido destino = p.isStockVerificado() ? EstadoPedido.CONFIRMADO : EstadoPedido.PENDIENTE_VERIFICACION;
+            stock.quitarVencimiento(pedidoId);
+            if (destino == EstadoPedido.CONFIRMADO) p.setConfirmadoEn(OffsetDateTime.now());
+            p.cambiarEstado(destino, "pasarela");
+            em.flush();
+            historial.registrar(pedidoId, origen.name(), destino.name(), "pasarela", "INTEGRACION", "Pago aprobado por la pasarela (ficticia), ref " + referenciaPago);
+            Map<String, Object> pl = pedidos.payload(p, correo, "pasarela");
+            pl.put("referenciaPago", referenciaPago);
+            if (destino == EstadoPedido.CONFIRMADO) {
+                pl.put("fechaConfirmacion", p.getConfirmadoEn());
+                outbox.publicar(Outbox.Esquema.pedidos, "PedidoConfirmado", "PEDIDO", pedidoId, pl, "pasarela");
+            } else {
+                pl.put("estadoAnterior", origen.name());
+                pl.put("estadoNuevo", destino.name());
+                outbox.publicar(Outbox.Esquema.pedidos, "PedidoEstadoCambiado", "PEDIDO", pedidoId, pl, "pasarela");
+            }
+            return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), destino.name(), "APLICADO");
+        });
     }
 
     @Override
-    @Transactional
     public ResultadoTransicion cancelarPorPagoRechazado(long pedidoId, String referenciaPago) {
-        Pedido p = repo.bloquear(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId));
-        EstadoPedido origen = p.getEstado();
-        if (origen != EstadoPedido.PENDIENTE_PAGO) {
-            return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), origen.name(), "SIN_CAMBIOS");
-        }
-        for (ReservaStockService.Reserva r : stock.cerrarReservas(pedidoId, "LIBERADA", "Pago rechazado " + referenciaPago)) {
-            stock.liberar(r.sku(), r.sede(), r.cantidad());
-        }
-        p.cambiarEstado(EstadoPedido.CANCELADO, "pasarela");
-        em.flush();
-        historial.registrar(pedidoId, origen.name(), EstadoPedido.CANCELADO.name(), "pasarela", "INTEGRACION", "Pago rechazado (ficticio), ref " + referenciaPago + "; reserva liberada");
-        Map<String, Object> pl = pedidos.payload(p, "pasarela");
-        pl.put("estadoAnterior", origen.name());
-        pl.put("estadoNuevo", EstadoPedido.CANCELADO.name());
-        pl.put("motivo", "Pago rechazado");
-        outbox.publicar(Outbox.Esquema.pedidos, "PedidoEstadoCambiado", "PEDIDO", pedidoId, pl, "pasarela");
-        return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), EstadoPedido.CANCELADO.name(), "APLICADO");
+        Long clienteId = txLectura.execute(st -> repo.findById(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId)).getClienteId());
+        String correo = clienteId == null ? null : clientes.obtener(clienteId).map(ClienteResumen::correo).orElse(null);
+        return tx.execute(st -> {
+            Pedido p = repo.bloquear(pedidoId).orElseThrow(() -> ServicioPedidos.noExiste(pedidoId));
+            EstadoPedido origen = p.getEstado();
+            if (origen != EstadoPedido.PENDIENTE_PAGO) {
+                return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), origen.name(), "SIN_CAMBIOS");
+            }
+            for (ReservaStockService.Reserva r : stock.cerrarReservas(pedidoId, "LIBERADA", "Pago rechazado " + referenciaPago)) {
+                stock.liberar(r.sku(), r.sede(), r.cantidad());
+            }
+            p.cambiarEstado(EstadoPedido.CANCELADO, "pasarela");
+            em.flush();
+            historial.registrar(pedidoId, origen.name(), EstadoPedido.CANCELADO.name(), "pasarela", "INTEGRACION", "Pago rechazado (ficticio), ref " + referenciaPago + "; reserva liberada");
+            Map<String, Object> pl = pedidos.payload(p, correo, "pasarela");
+            pl.put("estadoAnterior", origen.name());
+            pl.put("estadoNuevo", EstadoPedido.CANCELADO.name());
+            pl.put("motivo", "Pago rechazado");
+            outbox.publicar(Outbox.Esquema.pedidos, "PedidoEstadoCambiado", "PEDIDO", pedidoId, pl, "pasarela");
+            return new ResultadoTransicion(pedidoId, p.getCodigo(), origen.name(), EstadoPedido.CANCELADO.name(), "APLICADO");
+        });
     }
 
     // ------------------------------------------------------------------ consultas para otros módulos

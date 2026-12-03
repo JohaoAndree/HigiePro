@@ -32,8 +32,8 @@ public interface GestionPedidos {
 
     record LineaSolicitada(String sku, int cantidad, BigDecimal precioAceptado) {}
 
-    record SolicitudPedidoWeb(String claveOperacion, long clienteId, String clienteNombre, String tipoCliente, String sede,
-                              List<LineaSolicitada> lineas, String usuario) {}
+    record SolicitudPedidoWeb(String claveOperacion, long clienteId, String clienteNombre, String clienteCorreo,
+                              String tipoCliente, String sede, List<LineaSolicitada> lineas, String usuario) {}
 
     record ResultadoPedidoWeb(PedidoResumen pedido, boolean repetido, int usosClave, OffsetDateTime reservaEjecutadaEn,
                               Map<String, Object> verificacionInventario) {}

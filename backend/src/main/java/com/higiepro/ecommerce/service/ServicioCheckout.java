@@ -119,7 +119,7 @@ public class ServicioCheckout {
         List<LineaSolicitada> lineas = s.items().stream().map(it -> new LineaSolicitada(it.sku(), it.cantidad(), it.precioAceptado())).toList();
         ResultadoPedidoWeb r;
         try {
-            r = pedidos.crearPedidoWeb(new SolicitudPedidoWeb(clave, clienteId, c.razonSocial(), c.tipoCliente(), sede, lineas, UsuarioActual.nombre()));
+            r = pedidos.crearPedidoWeb(new SolicitudPedidoWeb(clave, clienteId, c.razonSocial(), c.correo(), c.tipoCliente(), sede, lineas, UsuarioActual.nombre()));
         } catch (ErrorNegocio e) {
             registrar(clienteId, clave, e.getCodigo(), e.getDetalle(), null);
             throw e;
