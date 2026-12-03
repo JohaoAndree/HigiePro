@@ -14,7 +14,7 @@ DECLARE
     t TEXT;
     tablas TEXT[] := ARRAY[
         'pedidos.historial_estado_pedido',
-        'atencion.historial_estado_caso',
+        'atencion.bitacora_reclamo',
         'atencion.respuesta_caso',
         'crm.interaccion_cliente',
         'crm.historial_cliente',
