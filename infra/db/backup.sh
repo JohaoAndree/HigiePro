@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env sh
+set -eu
 
 # Backup automatizado de PostgreSQL 16 (Patrón 0.4.3, V-04).
 # Genera respaldo comprimido (.dump), checksum SHA-256 y rotación de los últimos RETENCION_BACKUPS respaldos.
@@ -30,11 +30,8 @@ fi
 sha256sum "$DUMP_FILE" > "${DUMP_FILE}.sha256"
 
 # Rotación: conservar únicamente los últimos $RETENCION respaldos.
-mapfile -t DUMPS < <(ls -1t "${BACKUP_DIR}"/higiepro_*.dump 2>/dev/null || true)
-if [ "${#DUMPS[@]}" -gt "$RETENCION" ]; then
-    for OLD_DUMP in "${DUMPS[@]:$RETENCION}"; do
-        rm -f "$OLD_DUMP" "${OLD_DUMP}.sha256"
-    done
-fi
+ls -1t "${BACKUP_DIR}"/higiepro_*.dump 2>/dev/null | awk -v ret="$RETENCION" 'NR > ret' | while IFS= read -r OLD_DUMP; do
+    rm -f "$OLD_DUMP" "${OLD_DUMP}.sha256"
+done
 
 echo "Backup completado: $DUMP_FILE (retención: $RETENCION)"

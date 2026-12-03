@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env sh
+set -eu
 
 # Restore automatizado de PostgreSQL 16 (Patrón 0.4.3, V-04).
 # Valida integridad SHA-256 antes de restaurar y verifica los 8 esquemas de HigiePro tras pg_restore.
