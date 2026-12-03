@@ -4,6 +4,8 @@ import com.higiepro.atencion.api.ConsultaCasos;
 import com.higiepro.atencion.domain.CasoAtencion;
 import com.higiepro.atencion.domain.CasoRepositorio;
 import com.higiepro.atencion.domain.EstadoCaso;
+import com.higiepro.atencion.domain.ReclamoLibro;
+import com.higiepro.atencion.domain.ReclamoLibroRepositorio;
 import com.higiepro.clientes.api.ConsultaClientes;
 import com.higiepro.clientes.api.ConsultaClientes.ClienteResumen;
 import com.higiepro.comun.ErrorNegocio;
@@ -24,7 +26,9 @@ import jakarta.validation.constraints.Size;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -66,26 +70,37 @@ public class GestionCasosService implements ConsultaCasos {
                               @NotBlank @Size(max = 150) String descripcion) {}
 
     private final CasoRepositorio repo;
+    private final ReclamoLibroRepositorio reclamoRepo;
     private final EntityManager em;
     private final NamedParameterJdbcTemplate jdbc;
     private final ConsultaClientes clientes;
     private final GestionPedidos pedidos;
     private final Outbox outbox;
     private final Instancia instancia;
+    private final TransactionTemplate tx;
+    private final TransactionTemplate txLectura;
 
-    public GestionCasosService(CasoRepositorio repo, EntityManager em, NamedParameterJdbcTemplate jdbc, ConsultaClientes clientes,
-                               GestionPedidos pedidos, Outbox outbox, Instancia instancia) {
+    public GestionCasosService(CasoRepositorio repo, ReclamoLibroRepositorio reclamoRepo, EntityManager em,
+                               NamedParameterJdbcTemplate jdbc, ConsultaClientes clientes, GestionPedidos pedidos,
+                               Outbox outbox, Instancia instancia, PlatformTransactionManager tm) {
         this.repo = repo;
+        this.reclamoRepo = reclamoRepo;
         this.em = em;
         this.jdbc = jdbc;
         this.clientes = clientes;
         this.pedidos = pedidos;
         this.outbox = outbox;
         this.instancia = instancia;
+        this.tx = new TransactionTemplate(tm);
+        this.txLectura = new TransactionTemplate(tm);
+        this.txLectura.setReadOnly(true);
     }
 
+    public record SolicitudLibroPublico(Long clienteId, String nombreConsumidor, String correoConsumidor,
+                                        String tipoRegistro, Long pedidoId, String motivoCodigo,
+                                        String detalle, String pedidoConsumidor, BigDecimal montoReclamado) {}
+
     // ------------------------------------------------------------------ RF3.1 – RF3.4
-    @Transactional
     public Map<String, Object> registrar(SolicitudCaso s, String canalPorDefecto) {
         String usuario = UsuarioActual.nombre();
         Map<String, Object> tipo = jdbc.queryForList("SELECT codigo, prefijo, requiere_pedido, activo FROM atencion.catalogo_tipo_caso WHERE codigo = :t",
@@ -108,38 +123,87 @@ public class GestionCasosService implements ConsultaCasos {
             }
         }
         if ("DEVOLUCION".equals(s.tipoCaso())) validarDevolucion(s, pedido);
+        return registrarInterno(s, canalPorDefecto, usuario, tipo, motivoDescripcion, cliente.id(), cliente.razonSocial(), cliente.correo(), pedido);
+    }
 
-        long id = siguiente("atencion.caso_id_seq");
-        String codigo = String.format("%s-%d-%06d", tipo.get("prefijo"), Year.now().getValue(), siguiente("atencion.caso_codigo_seq"));
-        String canal = s.canal() == null ? canalPorDefecto : s.canal();
-        CasoAtencion c = new CasoAtencion(id, codigo, s.tipoCaso(), cliente.id(), cliente.razonSocial(), pedido == null ? null : pedido.id(),
-                pedido == null ? null : pedido.codigo(), canal, s.motivoCodigo(), motivoDescripcion, s.descripcion().trim(),
-                s.prioridad() == null ? "MEDIA" : s.prioridad(), usuario);
-        em.persist(c);
-        em.flush();
-        String codigoLibro = null;
-        if ("RECLAMO".equals(s.tipoCaso())) {
-            long correlativo = siguiente("atencion.reclamo_libro_correlativo_seq");
-            int anio = Year.now().getValue();
-            codigoLibro = String.format("LR-%d-%06d", anio, correlativo);
-            jdbc.update("INSERT INTO atencion.reclamo_libro (caso_id, periodo_anual, correlativo_anual, codigo, tipo_registro, detalle_disconformidad, pedido_consumidor, monto_reclamado) "
-                            + "VALUES (:c, :a, :n, :cod, :t, :d, :pc, :m)",
-                    new MapSqlParameterSource("c", id).addValue("a", anio).addValue("n", correlativo).addValue("cod", codigoLibro)
-                            .addValue("t", s.tipoRegistro() == null ? "RECLAMO" : s.tipoRegistro()).addValue("d", s.descripcion().trim())
-                            .addValue("pc", s.pedidoConsumidor()).addValue("m", s.montoReclamado()));
+    /** Registro público del Libro de Reclamaciones (RES-02, Ley N.° 29571): admite consumidores autenticados y anónimos. */
+    public Map<String, Object> registrarReclamoPublico(SolicitudLibroPublico s) {
+        String usuario = UsuarioActual.nombre();
+        Map<String, Object> tipo = jdbc.queryForList("SELECT codigo, prefijo, requiere_pedido, activo FROM atencion.catalogo_tipo_caso WHERE codigo = 'RECLAMO'",
+                Map.of()).stream().findFirst().orElseThrow(() -> ErrorNegocio.invalido("TIPO_CASO_INVALIDO", "Tipo de caso RECLAMO no configurado"));
+        String motivoDescripcion = jdbc.queryForList("SELECT descripcion FROM atencion.catalogo_motivo WHERE tipo_caso = 'RECLAMO' AND codigo = :c AND activo",
+                        Map.of("c", s.motivoCodigo()), String.class).stream().findFirst()
+                .orElseThrow(() -> ErrorNegocio.invalido("MOTIVO_INVALIDO", "Motivo no habilitado para RECLAMO: " + s.motivoCodigo()));
+
+        long clienteId;
+        String clienteNombre;
+        String correo;
+        if (s.clienteId() != null) {
+            ClienteResumen cli = clientes.obtener(s.clienteId())
+                    .orElseThrow(() -> ErrorNegocio.invalido("CLIENTE_NO_EXISTE", "El cliente " + s.clienteId() + " no está registrado"));
+            clienteId = cli.id();
+            clienteNombre = cli.razonSocial();
+            correo = cli.correo();
+        } else {
+            if (s.nombreConsumidor() == null || s.nombreConsumidor().isBlank()) {
+                throw ErrorNegocio.invalido("NOMBRE_REQUERIDO", "Indique su nombre completo para registrar el reclamo");
+            }
+            if (s.correoConsumidor() == null || s.correoConsumidor().isBlank()) {
+                throw ErrorNegocio.invalido("CORREO_REQUERIDO", "Indique un correo electrónico para enviar la constancia del reclamo");
+            }
+            clienteId = 0L;
+            clienteNombre = s.nombreConsumidor().trim();
+            correo = s.correoConsumidor().trim().toLowerCase();
         }
-        if (s.items() != null) {
-            for (ItemDevolucion it : s.items()) {
-                jdbc.update("INSERT INTO atencion.detalle_devolucion (caso_id, sku, cantidad_solicitada, motivo) VALUES (:c, :s, :q, :m)",
-                        new MapSqlParameterSource("c", id).addValue("s", it.sku()).addValue("q", it.cantidad()).addValue("m", it.motivo()));
+        PedidoResumen pedido = null;
+        if (s.pedidoId() != null) {
+            pedido = pedidos.obtenerDetalle(s.pedidoId())
+                    .orElseThrow(() -> ErrorNegocio.conflicto("PEDIDO_NO_EXISTE", "El pedido " + s.pedidoId() + " no existe"));
+            if (clienteId > 0 && pedido.clienteId() != clienteId) {
+                throw ErrorNegocio.conflicto("PEDIDO_DE_OTRO_CLIENTE", "El pedido " + pedido.codigo() + " no pertenece al cliente");
             }
         }
-        historial(id, null, EstadoCaso.REGISTRADO.name(), "Registro" + (codigoLibro != null ? " en el Libro de Reclamaciones " + codigoLibro : ""), null, usuario, canal);
-        Map<String, Object> ev = payload(c, usuario);
-        ev.put("codigoLibro", codigoLibro);
-        ev.put("fechaEvento", c.getFechaRegistro());
-        outbox.publicar(Outbox.Esquema.atencion, "CasoRegistrado", "CASO", id, ev, usuario);
-        return detalle(id);
+        SolicitudCaso caso = new SolicitudCaso("RECLAMO", clienteId, s.pedidoId(), s.motivoCodigo(), s.detalle(),
+                "ALTA", "WEB", null, s.tipoRegistro(), s.pedidoConsumidor(), s.montoReclamado());
+        return registrarInterno(caso, "WEB", usuario, tipo, motivoDescripcion, clienteId, clienteNombre, correo, pedido);
+    }
+
+    private Map<String, Object> registrarInterno(SolicitudCaso s, String canalPorDefecto, String usuario,
+                                                 Map<String, Object> tipo, String motivoDescripcion,
+                                                 long clienteId, String clienteNombre, String correo, PedidoResumen pedido) {
+        Long casoId = tx.execute(st -> {
+            long id = siguiente("atencion.caso_id_seq");
+            String codigo = String.format("%s-%d-%06d", tipo.get("prefijo"), Year.now().getValue(), siguiente("atencion.caso_codigo_seq"));
+            String canal = s.canal() == null ? canalPorDefecto : s.canal();
+            CasoAtencion c = new CasoAtencion(id, codigo, s.tipoCaso(), clienteId, clienteNombre, pedido == null ? null : pedido.id(),
+                    pedido == null ? null : pedido.codigo(), canal, s.motivoCodigo(), motivoDescripcion, s.descripcion().trim(),
+                    s.prioridad() == null ? "MEDIA" : s.prioridad(), usuario);
+            em.persist(c);
+            em.flush();
+            String codigoLibro = null;
+            if ("RECLAMO".equals(s.tipoCaso())) {
+                long correlativo = siguiente("atencion.reclamo_libro_correlativo_seq");
+                int anio = Year.now().getValue();
+                codigoLibro = String.format("LR-%d-%06d", anio, correlativo);
+                ReclamoLibro rl = new ReclamoLibro(id, anio, correlativo, codigoLibro,
+                        s.tipoRegistro() == null ? "RECLAMO" : s.tipoRegistro(),
+                        s.descripcion().trim(), s.pedidoConsumidor(), s.montoReclamado());
+                reclamoRepo.saveAndFlush(rl);
+            }
+            if (s.items() != null) {
+                for (ItemDevolucion it : s.items()) {
+                    jdbc.update("INSERT INTO atencion.detalle_devolucion (caso_id, sku, cantidad_solicitada, motivo) VALUES (:c, :s, :q, :m)",
+                            new MapSqlParameterSource("c", id).addValue("s", it.sku()).addValue("q", it.cantidad()).addValue("m", it.motivo()));
+                }
+            }
+            historial(id, null, EstadoCaso.REGISTRADO.name(), "Registro" + (codigoLibro != null ? " en el Libro de Reclamaciones " + codigoLibro : ""), null, usuario, canal);
+            Map<String, Object> ev = payload(c, correo, usuario);
+            ev.put("codigoLibro", codigoLibro);
+            ev.put("fechaEvento", c.getFechaRegistro());
+            outbox.publicar(Outbox.Esquema.atencion, "CasoRegistrado", "CASO", id, ev, usuario);
+            return id;
+        });
+        return detalle(casoId);
     }
 
     private void validarDevolucion(SolicitudCaso s, PedidoResumen pedido) {
@@ -154,49 +218,52 @@ public class GestionCasosService implements ConsultaCasos {
     }
 
     // ------------------------------------------------------------------ RF3.6 (asignar → EN_EVALUACION)
-    @Transactional
     public Map<String, Object> asignar(long id, Asignacion a) {
-        CasoAtencion c = cargarConVersion(id, a.version());
-        String usuario = UsuarioActual.nombre();
-        EstadoCaso antes = c.getEstado();
-        if (antes == EstadoCaso.CERRADO) throw ErrorNegocio.conflicto("CASO_CERRADO", "El caso " + c.getCodigoCaso() + " está cerrado");
-        c.asignar(a.responsable().trim());
-        if (antes == EstadoCaso.REGISTRADO) c.pasarA(EstadoCaso.EN_EVALUACION);
-        em.flush();
-        historial(id, antes.name(), c.getEstado().name(), antes == c.getEstado() ? "Reasignado a " + a.responsable() : "Asignado a " + a.responsable(),
-                a.responsable(), usuario, "BACKOFFICE");
-        if (antes != c.getEstado()) publicarCambio(c, antes, usuario);
+        String correo = correoDeCaso(id);
+        tx.executeWithoutResult(st -> {
+            CasoAtencion c = cargarConVersion(id, a.version());
+            String usuario = UsuarioActual.nombre();
+            EstadoCaso antes = c.getEstado();
+            if (antes == EstadoCaso.CERRADO) throw ErrorNegocio.conflicto("CASO_CERRADO", "El caso " + c.getCodigoCaso() + " está cerrado");
+            c.asignar(a.responsable().trim());
+            if (antes == EstadoCaso.REGISTRADO) c.pasarA(EstadoCaso.EN_EVALUACION);
+            em.flush();
+            historial(id, antes.name(), c.getEstado().name(), antes == c.getEstado() ? "Reasignado a " + a.responsable() : "Asignado a " + a.responsable(),
+                    a.responsable(), usuario, "BACKOFFICE");
+            if (antes != c.getEstado()) publicarCambio(c, antes, correo, usuario);
+        });
         return detalle(id);
     }
 
     // ------------------------------------------------------------------ RF3.7
-    @Transactional
     public Map<String, Object> responder(long id, Respuesta r) {
-        CasoAtencion c = cargarConVersion(id, r.version());
-        String usuario = UsuarioActual.nombre();
-        EstadoCaso antes = c.getEstado();
-        if (antes != EstadoCaso.EN_EVALUACION && antes != EstadoCaso.CON_RESPUESTA) {
-            throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "Para responder, el caso debe estar EN_EVALUACION (asígnelo primero); está " + antes);
-        }
-        jdbc.update("INSERT INTO atencion.respuesta_caso (caso_id, descripcion_solucion, usuario) VALUES (:c, :d, :u)",
-                new MapSqlParameterSource("c", id).addValue("d", r.descripcion().trim()).addValue("u", usuario));
-        if (antes == EstadoCaso.EN_EVALUACION) {
-            c.pasarA(EstadoCaso.CON_RESPUESTA);
-        } else {
-            c.asignar(c.getResponsable());
-        }
-        em.flush();
-        historial(id, antes.name(), c.getEstado().name(), "Respuesta registrada", c.getResponsable(), usuario, "BACKOFFICE");
-        Map<String, Object> ev = payload(c, usuario);
-        ev.put("respuesta", r.descripcion().trim());
-        ev.put("fechaEvento", OffsetDateTime.now());
-        outbox.publicar(Outbox.Esquema.atencion, "RespuestaRegistrada", "CASO", id, ev, usuario);
-        if (antes != c.getEstado()) publicarCambio(c, antes, usuario);
+        String correo = correoDeCaso(id);
+        tx.executeWithoutResult(st -> {
+            CasoAtencion c = cargarConVersion(id, r.version());
+            String usuario = UsuarioActual.nombre();
+            EstadoCaso antes = c.getEstado();
+            if (antes != EstadoCaso.EN_EVALUACION && antes != EstadoCaso.CON_RESPUESTA) {
+                throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "Para responder, el caso debe estar EN_EVALUACION (asígnelo primero); está " + antes);
+            }
+            jdbc.update("INSERT INTO atencion.respuesta_caso (caso_id, descripcion_solucion, usuario) VALUES (:c, :d, :u)",
+                    new MapSqlParameterSource("c", id).addValue("d", r.descripcion().trim()).addValue("u", usuario));
+            if (antes == EstadoCaso.EN_EVALUACION) {
+                c.pasarA(EstadoCaso.CON_RESPUESTA);
+            } else {
+                c.asignar(c.getResponsable());
+            }
+            em.flush();
+            historial(id, antes.name(), c.getEstado().name(), "Respuesta registrada", c.getResponsable(), usuario, "BACKOFFICE");
+            Map<String, Object> ev = payload(c, correo, usuario);
+            ev.put("respuesta", r.descripcion().trim());
+            ev.put("fechaEvento", OffsetDateTime.now());
+            outbox.publicar(Outbox.Esquema.atencion, "RespuestaRegistrada", "CASO", id, ev, usuario);
+            if (antes != c.getEstado()) publicarCambio(c, antes, correo, usuario);
+        });
         return detalle(id);
     }
 
     // ------------------------------------------------------------------ RF3.6 (reabrir u otras transiciones permitidas)
-    @Transactional
     public Map<String, Object> cambiarEstado(long id, CambioEstadoCaso ce) {
         EstadoCaso destino;
         try {
@@ -206,39 +273,44 @@ public class GestionCasosService implements ConsultaCasos {
         }
         if (destino == EstadoCaso.CERRADO) throw ErrorNegocio.invalido("USE_CIERRE", "Para cerrar use la acción Cerrar caso (requiere supervisor)");
         if (destino == EstadoCaso.CON_RESPUESTA) throw ErrorNegocio.invalido("USE_RESPUESTA", "Registre una respuesta para pasar a CON_RESPUESTA");
-        CasoAtencion c = cargarConVersion(id, ce.version());
-        EstadoCaso antes = c.getEstado();
-        if (antes == destino) return detalle(id);
-        if (!antes.puedePasarA(destino)) {
-            throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "No se permite " + antes + " → " + destino, Map.of("permitidas", antes.siguientes().stream().map(Enum::name).toList()));
-        }
-        String usuario = UsuarioActual.nombre();
-        c.pasarA(destino);
-        em.flush();
-        historial(id, antes.name(), destino.name(), ce.observacion(), c.getResponsable(), usuario, "BACKOFFICE");
-        publicarCambio(c, antes, usuario);
+        String correo = correoDeCaso(id);
+        tx.executeWithoutResult(st -> {
+            CasoAtencion c = cargarConVersion(id, ce.version());
+            EstadoCaso antes = c.getEstado();
+            if (antes == destino) return;
+            if (!antes.puedePasarA(destino)) {
+                throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "No se permite " + antes + " → " + destino, Map.of("permitidas", antes.siguientes().stream().map(Enum::name).toList()));
+            }
+            String usuario = UsuarioActual.nombre();
+            c.pasarA(destino);
+            em.flush();
+            historial(id, antes.name(), destino.name(), ce.observacion(), c.getResponsable(), usuario, "BACKOFFICE");
+            publicarCambio(c, antes, correo, usuario);
+        });
         return detalle(id);
     }
 
     // ------------------------------------------------------------------ RF3.10 (ESC-ATC-06)
-    @Transactional
     public Map<String, Object> cerrar(long id, Cierre ci) {
-        CasoAtencion c = cargarConVersion(id, ci.version());
-        Long respuestas = jdbc.queryForObject("SELECT count(*) FROM atencion.respuesta_caso WHERE caso_id = :c", Map.of("c", id), Long.class);
-        EstadoCaso antes = c.getEstado();
-        try {
-            c.cerrar(UsuarioActual.nombre(), ci.resultado().trim(), respuestas == null ? 0 : respuestas);
-        } catch (IllegalStateException e) {
-            if ("SIN_RESPUESTA".equals(e.getMessage())) {
-                throw ErrorNegocio.conflicto("SIN_RESPUESTA", "No se puede cerrar " + c.getCodigoCaso() + ": primero registre una respuesta o solución (ESC-ATC-06).");
+        String correo = correoDeCaso(id);
+        tx.executeWithoutResult(st -> {
+            CasoAtencion c = cargarConVersion(id, ci.version());
+            Long respuestas = jdbc.queryForObject("SELECT count(*) FROM atencion.respuesta_caso WHERE caso_id = :c", Map.of("c", id), Long.class);
+            EstadoCaso antes = c.getEstado();
+            try {
+                c.cerrar(UsuarioActual.nombre(), ci.resultado().trim(), respuestas == null ? 0 : respuestas);
+            } catch (IllegalStateException e) {
+                if ("SIN_RESPUESTA".equals(e.getMessage())) {
+                    throw ErrorNegocio.conflicto("SIN_RESPUESTA", "No se puede cerrar " + c.getCodigoCaso() + ": primero registre una respuesta o solución (ESC-ATC-06).");
+                }
+                throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "Solo se cierra un caso CON_RESPUESTA; " + c.getCodigoCaso() + " está " + antes);
             }
-            throw ErrorNegocio.conflicto("TRANSICION_INVALIDA", "Solo se cierra un caso CON_RESPUESTA; " + c.getCodigoCaso() + " está " + antes);
-        }
-        em.flush();
-        String usuario = UsuarioActual.nombre();
-        historial(id, antes.name(), EstadoCaso.CERRADO.name(), "Cierre: " + ci.resultado().trim() + (ci.observacion() == null ? "" : " — " + ci.observacion()),
-                c.getResponsable(), usuario, "BACKOFFICE");
-        publicarCambio(c, antes, usuario);
+            em.flush();
+            String usuario = UsuarioActual.nombre();
+            historial(id, antes.name(), EstadoCaso.CERRADO.name(), "Cierre: " + ci.resultado().trim() + (ci.observacion() == null ? "" : " — " + ci.observacion()),
+                    c.getResponsable(), usuario, "BACKOFFICE");
+            publicarCambio(c, antes, correo, usuario);
+        });
         return detalle(id);
     }
 
@@ -294,12 +366,12 @@ public class GestionCasosService implements ConsultaCasos {
         m.put("version", c.getVersion());
         m.put("transicionesPermitidas", c.getEstado().siguientes().stream().map(Enum::name).toList());
         Map<String, Object> p = Map.of("c", id);
-        m.put("libro", jdbc.queryForList("SELECT codigo, periodo_anual, correlativo_anual, tipo_registro, pedido_consumidor, monto_reclamado, creado_en FROM atencion.reclamo_libro WHERE caso_id = :c", p)
+        m.put("libro", jdbc.queryForList("SELECT codigo, periodo_anual, correlativo_anual, tipo_registro, pedido_consumidor, monto_reclamado, creado_en, version FROM atencion.reclamo_libro WHERE caso_id = :c", p)
                 .stream().findFirst().orElse(null));
         m.put("respuestas", jdbc.queryForList("SELECT id, descripcion_solucion, usuario, fecha_hora FROM atencion.respuesta_caso WHERE caso_id = :c ORDER BY fecha_hora, id", p));
-        m.put("historial", jdbc.queryForList("SELECT id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia, fecha_hora FROM atencion.historial_estado_caso WHERE caso_id = :c ORDER BY fecha_hora, id", p));
+        m.put("historial", jdbc.queryForList("SELECT id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia, fecha_hora FROM atencion.bitacora_reclamo WHERE caso_id = :c ORDER BY fecha_hora, id", p));
         m.put("items", jdbc.queryForList("SELECT sku, cantidad_solicitada, motivo FROM atencion.detalle_devolucion WHERE caso_id = :c ORDER BY id", p));
-        m.put("eventos", jdbc.queryForList("SELECT id, tipo, estado, creado_en, publicado_en FROM atencion.outbox_evento WHERE agregado_id = :a ORDER BY creado_en", Map.of("a", String.valueOf(id))));
+        m.put("eventos", jdbc.queryForList("SELECT id, tipo_evento, version_payload, estado, creado_en, publicado_en FROM atencion.outbox_evento WHERE agregado_id = :a ORDER BY creado_en", Map.of("a", String.valueOf(id))));
         m.put("instancia", instancia.nombre());
         return m;
     }
@@ -348,20 +420,27 @@ public class GestionCasosService implements ConsultaCasos {
         return c;
     }
 
-    private void publicarCambio(CasoAtencion c, EstadoCaso antes, String usuario) {
-        Map<String, Object> ev = payload(c, usuario);
+    private String correoDeCaso(long id) {
+        Long clienteId = txLectura.execute(st -> repo.findById(id).orElseThrow(() -> ErrorNegocio.noEncontrado("CASO_NO_EXISTE", "No existe el caso " + id)).getClienteId());
+        if (clienteId == null || clienteId <= 0) return null;
+        return clientes.obtener(clienteId).map(ClienteResumen::correo).orElse(null);
+    }
+
+    private void publicarCambio(CasoAtencion c, EstadoCaso antes, String correo, String usuario) {
+        Map<String, Object> ev = payload(c, correo, usuario);
         ev.put("estadoAnterior", antes.name());
         ev.put("estadoNuevo", c.getEstado().name());
         ev.put("fechaEvento", OffsetDateTime.now());
         outbox.publicar(Outbox.Esquema.atencion, "CasoEstadoCambiado", "CASO", c.getId(), ev, usuario);
     }
 
-    private Map<String, Object> payload(CasoAtencion c, String usuario) {
+    private Map<String, Object> payload(CasoAtencion c, String correo, String usuario) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("casoId", c.getId());
         m.put("codigoCaso", c.getCodigoCaso());
         m.put("clienteId", c.getClienteId());
         m.put("clienteNombre", c.getClienteNombre());
+        if (correo != null) m.put("correo", correo);
         m.put("tipoCaso", c.getTipoCaso());
         m.put("motivo", c.getMotivoCodigo());
         m.put("motivoDescripcion", c.getMotivoDescripcion());
@@ -377,7 +456,7 @@ public class GestionCasosService implements ConsultaCasos {
     }
 
     private void historial(long casoId, String anterior, String nuevo, String observacion, String responsable, String usuario, String canal) {
-        jdbc.update("INSERT INTO atencion.historial_estado_caso (caso_id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia) "
+        jdbc.update("INSERT INTO atencion.bitacora_reclamo (caso_id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia) "
                         + "VALUES (:c, :a, :n, :o, :r, :u, :canal, :i)",
                 new MapSqlParameterSource("c", casoId).addValue("a", anterior).addValue("n", nuevo).addValue("o", observacion)
                         .addValue("r", responsable).addValue("u", usuario).addValue("canal", canal).addValue("i", instancia.nombre()));
