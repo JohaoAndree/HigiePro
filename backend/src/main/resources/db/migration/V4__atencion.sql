@@ -106,19 +106,20 @@ CREATE TABLE atencion.bitacora_reclamo (
 CREATE INDEX ix_bitacora_reclamo ON atencion.bitacora_reclamo (caso_id, fecha_hora);
 
 CREATE TABLE atencion.outbox_evento (
-    id            UUID         PRIMARY KEY,
-    tipo          VARCHAR(40)  NOT NULL,
-    agregado_tipo VARCHAR(20)  NOT NULL,
-    agregado_id   VARCHAR(40)  NOT NULL,
-    payload       JSONB        NOT NULL,
-    estado        VARCHAR(12)  NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE','PUBLICADO')),
-    intentos      INT          NOT NULL DEFAULT 0,
-    reprocesos    INT          NOT NULL DEFAULT 0,
-    ultimo_error  VARCHAR(500),
-    usuario       VARCHAR(80),
-    instancia     VARCHAR(30),
-    creado_en     TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
-    publicado_en  TIMESTAMPTZ
+    id              UUID         PRIMARY KEY,
+    tipo_evento     VARCHAR(40)  NOT NULL,
+    version_payload INT          NOT NULL DEFAULT 1,
+    agregado_tipo   VARCHAR(20)  NOT NULL,
+    agregado_id     VARCHAR(40)  NOT NULL,
+    payload         JSONB        NOT NULL,
+    estado          VARCHAR(12)  NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE','PROCESADO')),
+    intentos        INT          NOT NULL DEFAULT 0,
+    reprocesos      INT          NOT NULL DEFAULT 0,
+    ultimo_error    VARCHAR(500),
+    usuario         VARCHAR(80),
+    instancia       VARCHAR(30),
+    creado_en       TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
+    publicado_en    TIMESTAMPTZ
 );
 CREATE INDEX ix_atencion_outbox_pend ON atencion.outbox_evento (creado_en) WHERE estado = 'PENDIENTE';
 CREATE INDEX ix_atencion_outbox_agr  ON atencion.outbox_evento (agregado_id);
