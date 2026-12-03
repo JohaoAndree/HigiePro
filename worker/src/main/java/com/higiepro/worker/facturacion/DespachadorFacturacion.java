@@ -5,6 +5,7 @@ import com.higiepro.worker.comun.Parametros;
 import com.higiepro.worker.integracion.facturacion.AdaptadorFacturacion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -24,12 +25,15 @@ public class DespachadorFacturacion {
     private final AdaptadorFacturacion adaptador;
     private final Parametros parametros;
     private final EstadoFuentes fuentes;
+    private final double relojFactor;
 
-    public DespachadorFacturacion(JdbcTemplate jdbc, AdaptadorFacturacion adaptador, Parametros parametros, EstadoFuentes fuentes) {
+    public DespachadorFacturacion(JdbcTemplate jdbc, AdaptadorFacturacion adaptador, Parametros parametros,
+                                  EstadoFuentes fuentes, @Value("${higiepro.reloj.factor:1}") double relojFactor) {
         this.jdbc = jdbc;
         this.adaptador = adaptador;
         this.parametros = parametros;
         this.fuentes = fuentes;
+        this.relojFactor = Math.max(1.0, relojFactor);
     }
 
     @Scheduled(initialDelay = 5000, fixedDelay = 2000)
@@ -52,12 +56,14 @@ public class DespachadorFacturacion {
                 fuentes.ok("FACTURACION", "Último comprobante " + comprobante + " para " + s.get("pedido_codigo"));
             } catch (Exception e) {
                 String motivo = e instanceof ConnectException ? "Facturación no disponible (conexión rechazada)"
-                        : e instanceof HttpTimeoutException ? "Facturación lenta: sin respuesta en 3 s" : e.getMessage();
+                        : e instanceof HttpTimeoutException ? "Facturación lenta: sin respuesta en 2 s" : e.getMessage();
                 if (intento >= parametros.maximoIntentos()) {
                     jdbc.update("UPDATE integracion.solicitud_facturacion SET estado = 'FALLIDA', intentos = ?, ultimo_error = ?, actualizado_en = clock_timestamp() WHERE id = ?",
                             intento, motivo, id);
                 } else {
-                    Duration espera = parametros.esperaTras(intento);
+                    List<Integer> cal = parametros.calendarioMinutos();
+                    int minutos = cal.get(Math.min(intento, cal.size()) - 1);
+                    Duration espera = Duration.ofSeconds(Math.max(1, Math.round(minutos * 60 / relojFactor)));
                     jdbc.update("UPDATE integracion.solicitud_facturacion SET estado = 'PENDIENTE_REINTENTO', intentos = ?, ultimo_error = ?, "
                             + "proximo_intento_en = clock_timestamp() + make_interval(secs => ?), actualizado_en = clock_timestamp() WHERE id = ?",
                             intento, motivo, (double) espera.toSeconds(), id);
