@@ -68,6 +68,7 @@ CREATE TABLE atencion.reclamo_libro (
     pedido_consumidor      VARCHAR(1000),
     monto_reclamado        NUMERIC(12,2),
     creado_en              TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp(),
+    version                INT           NOT NULL DEFAULT 0,
     CONSTRAINT uq_libro_correlativo UNIQUE (periodo_anual, correlativo_anual)
 );
 
@@ -89,8 +90,8 @@ CREATE TABLE atencion.respuesta_caso (
 );
 CREATE INDEX ix_respuesta_caso ON atencion.respuesta_caso (caso_id);
 
--- Historial de estados del caso: solo adición (ESC-ATC-08).
-CREATE TABLE atencion.historial_estado_caso (
+-- Bitácora de estados del caso / reclamo: solo adición (ESC-ATC-08).
+CREATE TABLE atencion.bitacora_reclamo (
     id               BIGSERIAL    PRIMARY KEY,
     caso_id          BIGINT       NOT NULL REFERENCES atencion.caso_atencion (id),
     estado_anterior  VARCHAR(15),
@@ -102,7 +103,7 @@ CREATE TABLE atencion.historial_estado_caso (
     instancia        VARCHAR(30),
     fecha_hora       TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX ix_historial_caso ON atencion.historial_estado_caso (caso_id, fecha_hora);
+CREATE INDEX ix_bitacora_reclamo ON atencion.bitacora_reclamo (caso_id, fecha_hora);
 
 CREATE TABLE atencion.outbox_evento (
     id            UUID         PRIMARY KEY,
