@@ -13,7 +13,7 @@ public class Instancia {
     private final boolean demoHabilitada;
 
     public Instancia(@Value("${higiepro.instancia}") String nombre,
-                     @Value("${higiepro.demo-habilitada}") boolean demoHabilitada) {
+                     @Value("${higiepro.demo.habilitada:false}") boolean demoHabilitada) {
         this.nombre = nombre;
         this.demoHabilitada = demoHabilitada;
     }

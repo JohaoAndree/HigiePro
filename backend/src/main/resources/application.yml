@@ -51,7 +51,10 @@ management:
 
 higiepro:
   instancia: ${INSTANCIA:local}
-  demo-habilitada: ${HIGIEPRO_DEMO_HABILITADA:false}
+  demo:
+    habilitada: ${HIGIEPRO_DEMO_HABILITADA:false}
+  reloj:
+    factor: ${HIGIEPRO_RELOJ_FACTOR:1}
   jwt-issuer: ${HIGIEPRO_JWT_ISSUER:https://localhost/auth/realms/higiepro}
   catalogo-ttl-segundos: ${CATALOGO_TTL_S:60}
   clave-operacion-horas: ${CLAVE_OPERACION_HORAS:24}
