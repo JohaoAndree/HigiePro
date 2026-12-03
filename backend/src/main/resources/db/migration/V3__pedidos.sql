@@ -29,7 +29,7 @@ CREATE TABLE pedidos.pedido (
     descuento_pct     NUMERIC(5,2)  NOT NULL DEFAULT 0,
     observacion       VARCHAR(500),
     stock_verificado  BOOLEAN       NOT NULL DEFAULT false,
-    clave_operacion   VARCHAR(80),
+    clave_operacion   VARCHAR(80)   UNIQUE,
     vence_pago_en     TIMESTAMPTZ,
     creado_en         TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp(),
     creado_por        VARCHAR(80)   NOT NULL,
