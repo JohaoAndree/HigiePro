@@ -69,7 +69,7 @@ public class SegmentacionService {
 
     public List<Map<String, Object>> listar() {
         return jdbc.queryForList("SELECT s.id, s.codigo, s.nombre, s.descripcion, s.regla::text AS regla, s.activo, s.creado_por, s.creado_en, s.actualizado_por, s.actualizado_en, s.ultimo_calculo_en, "
-                + "(SELECT count(*) FROM crm.cliente_segmento x WHERE x.criterio_id = s.id) AS clientes FROM crm.criterio_segmentacion s ORDER BY s.id", Map.of());
+                + "(SELECT count(*) FROM crm.cliente_segmento x WHERE x.criterio_id = s.id) AS clientes FROM crm.segmento s ORDER BY s.id", Map.of());
     }
 
     public List<Map<String, Object>> clientes(long criterioId) {
@@ -85,7 +85,7 @@ public class SegmentacionService {
         MapSqlParameterSource p = new MapSqlParameterSource().addValue("c", s.codigo()).addValue("n", s.nombre())
                 .addValue("d", s.descripcion()).addValue("r", regla).addValue("a", s.activo() == null || s.activo()).addValue("u", usuario);
         Long id = jdbc.queryForObject("""
-                INSERT INTO crm.criterio_segmentacion (codigo, nombre, descripcion, regla, activo, creado_por, actualizado_por)
+                INSERT INTO crm.segmento (codigo, nombre, descripcion, regla, activo, creado_por, actualizado_por)
                 VALUES (:c, :n, :d, CAST(:r AS jsonb), :a, :u, :u)
                 ON CONFLICT (codigo) DO UPDATE SET nombre = EXCLUDED.nombre, descripcion = EXCLUDED.descripcion, regla = EXCLUDED.regla,
                   activo = EXCLUDED.activo, actualizado_por = EXCLUDED.actualizado_por, actualizado_en = clock_timestamp()
@@ -103,14 +103,14 @@ public class SegmentacionService {
     @Transactional
     public Map<String, Object> recalcularTodos(String usuario) {
         Map<String, Object> r = new LinkedHashMap<>();
-        for (Long id : jdbc.queryForList("SELECT id FROM crm.criterio_segmentacion ORDER BY id", Map.of(), Long.class)) {
+        for (Long id : jdbc.queryForList("SELECT id FROM crm.segmento ORDER BY id", Map.of(), Long.class)) {
             r.put(String.valueOf(id), recalcular(id, usuario));
         }
         return r;
     }
 
     int recalcular(long criterioId, String usuario) {
-        Map<String, Object> fila = jdbc.queryForMap("SELECT regla::text AS regla, activo FROM crm.criterio_segmentacion WHERE id = :id", Map.of("id", criterioId));
+        Map<String, Object> fila = jdbc.queryForMap("SELECT regla::text AS regla, activo FROM crm.segmento WHERE id = :id", Map.of("id", criterioId));
         jdbc.update("DELETE FROM crm.cliente_segmento WHERE criterio_id = :id", Map.of("id", criterioId));
         int n = 0;
         if (Boolean.TRUE.equals(fila.get("activo"))) {
@@ -118,7 +118,7 @@ public class SegmentacionService {
             String where = construirWhere(leer(String.valueOf(fila.get("regla"))), p);
             n = jdbc.update(BASE + "INSERT INTO crm.cliente_segmento (cliente_id, criterio_id, asignado_por) SELECT id, :crit, :u FROM base WHERE " + where, p);
         }
-        jdbc.update("UPDATE crm.criterio_segmentacion SET ultimo_calculo_en = clock_timestamp() WHERE id = :id", Map.of("id", criterioId));
+        jdbc.update("UPDATE crm.segmento SET ultimo_calculo_en = clock_timestamp() WHERE id = :id", Map.of("id", criterioId));
         return n;
     }
 
