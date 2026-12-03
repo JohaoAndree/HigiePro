@@ -78,7 +78,7 @@ INSERT INTO crm.interaccion_cliente (cliente_id, tipo, descripcion, usuario, can
 (3,'CORREO','Envío de cotización de limpiadores para la temporada alta de diciembre.','ejecutivo2.lima','BACKOFFICE','2026-11-14 09:10-05'),
 (4,'VISITA','Visita a planta: evaluación de consumo mensual de desengrasante.','ejecutivo.lima','BACKOFFICE','2026-11-19 11:00-05');
 
-INSERT INTO crm.criterio_segmentacion (codigo, nombre, descripcion, regla, creado_por, actualizado_por) VALUES
+INSERT INTO crm.segmento (codigo, nombre, descripcion, regla, creado_por, actualizado_por) VALUES
 ('B2B_ALTO_VALOR','B2B alto valor','Empresas con compras ≥ S/ 1,500 en los últimos 90 días',
  '{"condiciones":[{"campo":"tipo_cliente","op":"=","valor":"B2B"},{"campo":"monto_90d","op":">=","valor":1500}]}','gerente.comercial','gerente.comercial'),
 ('B2C_DIGITAL','B2C clientes digitales','Personas con al menos un pedido web en los últimos 90 días',
@@ -209,7 +209,7 @@ INSERT INTO atencion.respuesta_caso (caso_id, descripcion_solucion, usuario, fec
 (1,'Se remitió la ficha técnica y la hoja de seguridad; dilución 1:100 para superficies críticas.','atencion.lima','2026-11-05 11:00-05'),
 (3,'Se coordinó el cambio del frasco dañado en la próxima entrega, sin costo para la clienta.','atencion.lima','2026-11-13 10:30-05');
 
-INSERT INTO atencion.historial_estado_caso (caso_id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia, fecha_hora) VALUES
+INSERT INTO atencion.bitacora_reclamo (caso_id, estado_anterior, estado_nuevo, observacion, responsable, usuario, canal, instancia, fecha_hora) VALUES
 (1,NULL,'REGISTRADO','Registro de consulta telefónica',NULL,'atencion.lima','BACKOFFICE','semilla','2026-11-05 10:00-05'),
 (1,'REGISTRADO','EN_EVALUACION','Asignado','atencion.lima','atencion.lima','BACKOFFICE','semilla','2026-11-05 10:05-05'),
 (1,'EN_EVALUACION','CON_RESPUESTA','Respuesta registrada','atencion.lima','atencion.lima','BACKOFFICE','semilla','2026-11-05 11:00-05'),
@@ -238,7 +238,7 @@ SELECT gen_random_uuid(), 'CasoEstadoCambiado', 'CASO', c.id::text,
                           'fechaEvento',h.fecha_hora,'usuario',h.usuario,'origen','SEMILLA'),
        h.usuario, 'semilla'
 FROM atencion.caso_atencion c
-JOIN LATERAL (SELECT * FROM atencion.historial_estado_caso x WHERE x.caso_id = c.id ORDER BY x.fecha_hora DESC, x.id DESC LIMIT 1) h ON true
+JOIN LATERAL (SELECT * FROM atencion.bitacora_reclamo x WHERE x.caso_id = c.id ORDER BY x.fecha_hora DESC, x.id DESC LIMIT 1) h ON true
 ORDER BY c.id;
 
 -- ------------------------------------------------------------ Eventos del CRM (altas)
@@ -264,13 +264,13 @@ INSERT INTO notificaciones.preferencia_cliente (cliente_id, acepta_promociones, 
 
 -- ------------------------------------------------------------ Dashboard: indicadores base (configuración)
 INSERT INTO dashboard.definicion_indicador (codigo, nombre, descripcion, fuente, medida, filtros, agrupar_por, formato, visual, roles, orden, es_base) VALUES
-('VENTAS_TOTAL','Ventas confirmadas','Suma de pedidos confirmados en el periodo (no anulados)','hecho_venta','SUMAR_MONTO','[]',NULL,'moneda','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',10,true),
-('PEDIDOS_TOTAL','Pedidos registrados','Pedidos creados en el periodo (todos los estados)','hecho_pedido','CONTAR','[]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',20,true),
-('CLIENTES_CON_COMPRA','Clientes con compra','Clientes distintos con al menos un pedido confirmado','hecho_venta','CONTAR_CLIENTES','[]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',30,true),
-('RECLAMOS_ABIERTOS','Reclamos e incidencias abiertos','Casos de tipo reclamo o incidencia que no están cerrados','hecho_caso','CONTAR','[{"campo":"tipo","op":"in","valor":["RECLAMO","INCIDENCIA"]},{"campo":"estado","op":"<>","valor":"CERRADO"}]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',40,true),
-('VENTAS_POR_CANAL','Ventas por canal','Ventas confirmadas agrupadas por canal de origen','hecho_venta','SUMAR_MONTO','[]','canal','moneda','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',50,true),
-('VENTAS_POR_SEDE','Ventas por sede','Ventas confirmadas agrupadas por sede (Lima / Arequipa)','hecho_venta','SUMAR_MONTO','[]','sede','moneda','torta','GERENCIA_GENERAL,GERENCIA_COMERCIAL',60,true),
-('VENTAS_POR_DIA','Ventas por día','Evolución diaria de ventas confirmadas','hecho_venta','SUMAR_MONTO','[]','dia','moneda','linea','GERENCIA_GENERAL,GERENCIA_COMERCIAL',70,true),
-('PEDIDOS_POR_ESTADO','Pedidos por estado','Pedidos del periodo según su estado vigente','hecho_pedido','CONTAR','[]','estado','numero','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',80,true),
-('CASOS_POR_TIPO','Casos de atención por tipo','Consultas, reclamos, incidencias y devoluciones registrados','hecho_caso','CONTAR','[]','tipo','numero','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',90,true),
+('VENTAS_TOTAL','Ventas confirmadas','Suma de pedidos confirmados en el periodo (no anulados)','hechos_ventas','SUMAR_MONTO','[]',NULL,'moneda','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',10,true),
+('PEDIDOS_TOTAL','Pedidos registrados','Pedidos creados en el periodo (todos los estados)','hechos_pedidos','CONTAR','[]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',20,true),
+('CLIENTES_CON_COMPRA','Clientes con compra','Clientes distintos con al menos un pedido confirmado','hechos_ventas','CONTAR_CLIENTES','[]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',30,true),
+('RECLAMOS_ABIERTOS','Reclamos e incidencias abiertos','Casos de tipo reclamo o incidencia que no están cerrados','hechos_casos','CONTAR','[{"campo":"tipo","op":"in","valor":["RECLAMO","INCIDENCIA"]},{"campo":"estado","op":"<>","valor":"CERRADO"}]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',40,true),
+('VENTAS_POR_CANAL','Ventas por canal','Ventas confirmadas agrupadas por canal de origen','hechos_ventas','SUMAR_MONTO','[]','canal','moneda','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',50,true),
+('VENTAS_POR_SEDE','Ventas por sede','Ventas confirmadas agrupadas por sede (Lima / Arequipa)','hechos_ventas','SUMAR_MONTO','[]','sede','moneda','torta','GERENCIA_GENERAL,GERENCIA_COMERCIAL',60,true),
+('VENTAS_POR_DIA','Ventas por día','Evolución diaria de ventas confirmadas','hechos_ventas','SUMAR_MONTO','[]','dia','moneda','linea','GERENCIA_GENERAL,GERENCIA_COMERCIAL',70,true),
+('PEDIDOS_POR_ESTADO','Pedidos por estado','Pedidos del periodo según su estado vigente','hechos_pedidos','CONTAR','[]','estado','numero','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',80,true),
+('CASOS_POR_TIPO','Casos de atención por tipo','Consultas, reclamos, incidencias y devoluciones registrados','hechos_casos','CONTAR','[]','tipo','numero','barras','GERENCIA_GENERAL,GERENCIA_COMERCIAL',90,true),
 ('CLIENTES_NUEVOS','Clientes nuevos','Clientes registrados en el periodo','hecho_cliente','CONTAR','[]',NULL,'numero','kpi','GERENCIA_GENERAL,GERENCIA_COMERCIAL',35,true);
