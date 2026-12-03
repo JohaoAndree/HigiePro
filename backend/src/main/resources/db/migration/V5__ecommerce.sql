@@ -18,8 +18,16 @@ CREATE INDEX ix_publicado_nombre_trgm ON ecommerce.producto_publicado USING gin 
 CREATE INDEX ix_publicado_categoria   ON ecommerce.producto_publicado (categoria) WHERE habilitado;
 
 -- Carrito persistente del cliente autenticado (RF4.6, RF4.7, T-ECO-09).
+CREATE TABLE ecommerce.carrito (
+    id              BIGSERIAL   PRIMARY KEY,
+    cliente_id      BIGINT      NOT NULL UNIQUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 CREATE TABLE ecommerce.item_carrito (
     id              BIGSERIAL     PRIMARY KEY,
+    carrito_id      BIGINT        REFERENCES ecommerce.carrito (id),
     cliente_id      BIGINT        NOT NULL,
     sku             VARCHAR(30)   NOT NULL,
     cantidad        INT           NOT NULL CHECK (cantidad > 0),
@@ -28,6 +36,7 @@ CREATE TABLE ecommerce.item_carrito (
     actualizado_en  TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT uq_carrito_cliente_sku UNIQUE (cliente_id, sku)
 );
+CREATE INDEX ix_item_carrito_carrito ON ecommerce.item_carrito (carrito_id);
 
 -- Evidencia de ESCC-07: cada intento de checkout revalida precio y disponibilidad antes de pagar.
 CREATE TABLE ecommerce.revalidacion_checkout (
