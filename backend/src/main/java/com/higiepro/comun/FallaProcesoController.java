@@ -1,5 +1,6 @@
 package com.higiepro.comun;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -10,6 +11,7 @@ import java.util.Map;
  * CONTROL TÉCNICO DE LA DEMO (solo entorno local, rol DEMO_TECNICO): termina abruptamente el proceso de ESTA réplica
  * para simular una falla de proceso. Docker la reinicia por su política "restart: unless-stopped" (ESCC-04).
  */
+@Profile("demo")
 @RestController
 public class FallaProcesoController {
     private final Instancia instancia;
