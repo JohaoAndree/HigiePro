@@ -90,7 +90,7 @@ export default function DetalleCaso() {
           <ul className="linea-tiempo">{c.respuestas.map((r: any) => <li key={r.id}>{fecha(r.fecha_hora, true)} · <span className="tenue">{r.usuario}</span><div>{r.descripcion_solucion}</div></li>)}
             {c.respuestas.length === 0 && <li className="tenue">Aún no hay respuestas: el caso no puede cerrarse (ESC-ATC-06).</li>}</ul>
           <h3 style={{ marginTop: 10 }}>Eventos publicados</h3>
-          <Tabla filas={c.eventos} columnas={[['Evento', (e) => e.tipo], ['Estado', (e) => e.estado], ['Creado', (e) => fecha(e.creado_en, true)]]} />
+          <Tabla filas={c.eventos} columnas={[['Evento', (e) => e.tipo_evento], ['Estado', (e) => e.estado], ['Creado', (e) => fecha(e.creado_en, true)]]} />
         </Seccion>
       </div>
     </>
