@@ -2,19 +2,19 @@
 
 Plataforma integrada de HigiePro Comercial (ficticia) con sus cinco módulos: **CRM**, **Pedidos**, **Atención al cliente**, **E-commerce** y **Notificaciones/Dashboard**. Corre completa en una PC con Windows y Docker. Todos los datos, documentos, correos, pagos y proveedores externos son **ficticios o simulados**: no se piden datos de tarjeta y ningún mensaje sale de la computadora.
 
-> **Todos los comandos se ejecutan en PowerShell desde la carpeta `PROYECTO FINAL\codigo`.**
+> **Todos los comandos se ejecutan en PowerShell desde la carpeta `codigo/`.**
 
-## 1. Requisitos (versiones verificadas el 02/12/2026)
+## 1. Requisitos (versiones verificadas)
 
 | Componente | Versión verificada | Para qué |
 |---|---|---|
 | Windows 11 Pro + Windows PowerShell 5.1 | 10.0.26300 | `demo.ps1` (también funciona en PowerShell 7) |
-| Docker Desktop (motor) / Docker Compose | 29.8.2 / 5.6.0 | Toda la aplicación; recursos usados: 8 GB de RAM y 12 CPU |
+| Docker Desktop (motor) / Docker Compose | 29.x / 5.x | Toda la aplicación; recursos recomendados: 8 GB de RAM y 12 CPU |
 | Node.js | 22.11.0 | Solo para las pruebas de interfaz (Playwright 1.65.2 + Chromium) y la matriz |
 
-No hace falta Java ni Maven en la PC: el backend y el worker se compilan **dentro** de Docker con Temurin 21 (Spring Boot 3.5.6). Imágenes usadas: PostgreSQL 16 (16.16), Keycloak 24.0.5, Nginx 1.25, Node 22 (frontends, simuladores y laboratorio) y k6 0.50.0.
+No hace falta Java ni Maven en la PC: el backend y el worker se compilan **dentro** de Docker con Temurin 21 (Spring Boot 3.5.6). Imágenes usadas: PostgreSQL 16 (16-alpine), Keycloak 25.0 (política de contraseñas Argon2), Nginx 1.25, Node 22 (frontends, simuladores y laboratorio), Mailpit y k6 0.50.0.
 
-Puertos que deben estar libres en `127.0.0.1`: **443** y **80** (Nginx) y **55432** (PostgreSQL, solo lectura técnica).
+Puerto que debe estar libre en `127.0.0.1`: **443** (Nginx con TLSv1.3 exclusivo; el puerto interno `:8443` y PostgreSQL quedan aislados en la red Docker).
 
 ## 2. Arrancar
 
@@ -73,9 +73,10 @@ El certificado HTTPS es local (autofirmado): el navegador mostrará «La conexi�
 
 | Configuración | Comando | Qué cambia |
 |---|---|---|
-| NORMAL | `.\demo.ps1 normal` | 1 réplica del backend detrás de Nginx; bulkhead 10 hacia el inventario |
-| CONCURRENCIA Y CARGA | `.\demo.ps1 concurrencia` · `.\demo.ps1 carga -Vus 20 -Duracion 60s` | Carrera con barrera común; k6 con la semilla reproducible (se aplica sola si falta) |
-| ALTA DISPONIBILIDAD | `.\demo.ps1 ha` → `.\demo.ps1 escenario alta-disponibilidad -Falla matar` (también `detener`, `falla-proceso` o `-Rolling`) | 2 réplicas balanceadas (bulkhead 5 por réplica); el escenario detiene una réplica bajo tráfico, mide y la restaura |
+| CORE (sin perfil) | `docker compose up -d` | 6 servicios core activos por defecto (`db`, `auth`, `backend-1`, `backend-2` con `INVENTARIO_BULKHEAD_MAX=10` por réplica, `worker`, `proxy` con `VITE_DEMO_HABILITADA=false`) |
+| NORMAL / DEMO | `.\demo.ps1 normal` | Activa el perfil `demo` (`higiepro-simuladores`, `higiepro-mailpit`, `higiepro-laboratorio`) con 2 réplicas del backend (bulkhead `10` por réplica) y compila el back-office con `VITE_DEMO_HABILITADA=true` |
+| CONCURRENCIA Y CARGA | `.\demo.ps1 concurrencia` · `.\demo.ps1 carga -Vus 20 -Duracion 60s` | Carrera con barrera común; k6 bajo perfil `test` contra `:8443` con la semilla reproducible |
+| ALTA DISPONIBILIDAD | `.\demo.ps1 ha` → `.\demo.ps1 escenario alta-disponibilidad -Falla matar` (también `detener`, `falla-proceso` o `-Rolling`) | Verifica el balanceo entre las 2 réplicas activas (bulkhead `10` por réplica); el escenario detiene una réplica bajo tráfico, mide y la restaura |
 | PROVEEDOR DEGRADADO | `.\demo.ps1 degradado -Proveedor mensajeria -Modo caido` (modos `normal`, `lento`, `caido`; proveedores `mensajeria`, `inventario`, `facturacion`) · `.\demo.ps1 degradado -Adaptador MENSAJERIA_B` | Interrumpe un simulador o cambia al segundo adaptador compatible sin redesplegar |
 
 Volver a NORMAL desde HA: `.\demo.ps1 normal`. Las imágenes se reutilizan; solo se reconstruye lo que cambió.
@@ -113,7 +114,7 @@ Todos estos comandos actúan **solo** sobre el proyecto Docker `higiepro` (no to
 ## 8. Problemas frecuentes
 
 - **«docker no se reconoce» o errores de conexión:** abra Docker Desktop y espere a «Engine running».
-- **El puerto 443 u 80 está ocupado:** detenga el otro servidor web local (IIS, otro Nginx/Apache) y vuelva a ejecutar `.\demo.ps1 normal`. La demo está configurada para `https://localhost` (Keycloak y las URL de retorno dependen de esa dirección).
+- **El puerto 443 está ocupado:** detenga el otro servidor web local (IIS, otro Nginx/Apache) y vuelva a ejecutar `.\demo.ps1 normal`. La demo está configurada para `https://localhost` (Keycloak y las URL de retorno dependen de esa dirección).
 - **Pantalla «Conectando con el proveedor de identidad…» que no avanza:** Keycloak todavía está arrancando; espere unos segundos y recargue.
 - **Un escenario quedó a medias** (proveedor caído, réplica detenida): `.\demo.ps1 recuperar`.
 - **Ver registros:** `docker compose -p higiepro logs -f higiepro-backend-1` (o `higiepro-worker`, `higiepro-laboratorio`).
@@ -125,7 +126,7 @@ Todos estos comandos actúan **solo** sobre el proyecto Docker `higiepro` (no to
 | `backend/` | Spring Boot 3.5 (Java 21): monolito modular `clientes`, `pedidos`, `atencion`, `ecommerce`, `notificaciones`, `dashboard`, `integracion`; Flyway V1–V9 |
 | `worker/` | Procesador de eventos (outbox), notificaciones con reintentos, facturación, proyecciones de CRM y dashboard |
 | `frontend-backoffice/`, `frontend-storefront/` | React 18 + TypeScript + Vite |
-| `infra/` | Nginx (HTTPS, balanceo, límites), Keycloak (realm `higiepro`), inicialización de PostgreSQL |
+| `infra/` | Nginx (TLSv1.3 exclusivo en `:443`, balanceo, límites), Keycloak 25 (realm `higiepro` con Argon2), PostgreSQL (`init/` y respaldos `infra/db/backup.sh`, `infra/db/restore.sh`) |
 | `simuladores/` | Inventario legado, WMS, mensajería A y B, facturación y pasarela de pago **ficticios** |
 | `laboratorio/` | Controles técnicos de la demo y escenarios de calidad con evidencia |
 | `pruebas/` | `k6/` (carga) y `ui/` (Playwright) |
