@@ -58,7 +58,7 @@ export function DetallePedidoWeb() {
 
 export function MisNotificaciones() {
   const [n, setN] = useState<any>(null);
-  useEffect(() => { if (autenticado()) api('/api/tienda/mis-notificaciones').then(setN).catch(() => setN({ items: [] })); }, []);
+  useEffect(() => { if (autenticado()) api('/api/notificaciones').then(setN).catch(() => setN({ items: [] })); }, []);
   return (
     <RequiereSesion texto="Ingresa para ver tus notificaciones.">
       <div className="tarjeta">
