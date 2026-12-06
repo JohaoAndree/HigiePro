@@ -21,6 +21,8 @@ import Dashboard from './paginas/Dashboard';
 import Laboratorio from './paginas/Laboratorio';
 
 
+const DEMO_HABILITADA = import.meta.env.VITE_DEMO_HABILITADA === 'true';
+
 function Protegida({ roles: rs, children }: { roles: string[]; children: ReactNode }) {
   if (!tiene(...rs)) {
     return <div className="alerta alerta-ambar" data-testid="sin-permiso">Su rol no tiene acceso a esta vista. Roles requeridos: {rs.map((r) => ETIQUETA_ROL[r] ?? r).join(', ')}.</div>;
@@ -56,7 +58,7 @@ export default function App() {
         {enlace('/notificaciones', 'Notificaciones', R.notificaciones, '🔔')}
         <div className="grupo">Gestión</div>
         {enlace('/dashboard', 'Dashboard', R.dashboard, '📊')}
-        {enlace('/laboratorio', 'Laboratorio (demo)', R.lab, '🧪')}
+        {DEMO_HABILITADA && enlace('/laboratorio', 'Laboratorio (demo)', R.lab, '🧪')}
         <div className="grupo">Canales</div>
         <a href="/tienda/" target="_blank" rel="noreferrer">🛒 Abrir tienda web</a>
       </nav>
@@ -75,7 +77,7 @@ export default function App() {
         </header>
         <main className="contenido">
           <Routes>
-            <Route path="/" element={tiene('DEMO_TECNICO') && roles().length === 1 ? <Navigate to="/laboratorio" /> : <Inicio />} />
+            <Route path="/" element={DEMO_HABILITADA && tiene('DEMO_TECNICO') && roles().length === 1 ? <Navigate to="/laboratorio" /> : <Inicio />} />
             <Route path="/clientes" element={<Protegida roles={R.crm}><ListaClientes /></Protegida>} />
             <Route path="/clientes/nuevo" element={<Protegida roles={['COMERCIAL', 'SUPERVISOR_VENTAS']}><NuevoCliente /></Protegida>} />
             <Route path="/clientes/:id" element={<Protegida roles={R.crm}><FichaCliente /></Protegida>} />
@@ -90,7 +92,7 @@ export default function App() {
             <Route path="/atencion/:id" element={<Protegida roles={R.atencion}><DetalleCaso /></Protegida>} />
             <Route path="/notificaciones" element={<Protegida roles={R.notificaciones}><Notificaciones /></Protegida>} />
             <Route path="/dashboard" element={<Protegida roles={R.dashboard}><Dashboard /></Protegida>} />
-            <Route path="/laboratorio" element={<Protegida roles={R.lab}><Laboratorio /></Protegida>} />
+            {DEMO_HABILITADA && <Route path="/laboratorio" element={<Protegida roles={R.lab}><Laboratorio /></Protegida>} />}
             <Route path="*" element={<div className="alerta alerta-ambar">Página no encontrada.</div>} />
           </Routes>
         </main>
