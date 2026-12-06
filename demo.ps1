@@ -250,7 +250,12 @@ switch ($Accion) {
     'normal' {
         Write-Paso 'Configuración NORMAL/DEMO: tienda, back-office, Keycloak, backend (2 réplicas activas), PostgreSQL, worker y perfil demo (simuladores, mailpit y laboratorio)'
         Set-Configuracion $UpstreamHa '10'
-        if ($SinConstruir) { Invoke-Docker @Proyecto up -d } else { Invoke-Docker @Proyecto up -d --build }
+        if ($SinConstruir) {
+            Invoke-Docker @Proyecto up -d
+        } else {
+            Invoke-Docker @Proyecto build --build-arg VITE_DEMO_HABILITADA=true
+            Invoke-Docker @Proyecto up -d
+        }
         Wait-Salud
         Show-Urls
         Invoke-PruebaRapida 'NORMAL'
@@ -342,11 +347,16 @@ switch ($Accion) {
     }
     'pruebas-ui' {
         Write-Paso 'Pruebas automatizadas de interfaz (Playwright): formularios, navegación por rol y pantalla móvil'
+        $prevDemo = $env:DEMO_HABILITADA
+        if ((Get-EstadoContenedor 'higiepro-higiepro-laboratorio-1') -eq 'running') { $env:DEMO_HABILITADA = 'true' }
         Push-Location (Join-Path $PSScriptRoot 'pruebas\ui')
         try {
             if (-not (Test-Path node_modules)) { npm install --no-audit --no-fund; npx playwright install chromium }
             npx playwright test
-        } finally { Pop-Location }
+        } finally {
+            Pop-Location
+            if ($null -eq $prevDemo) { Remove-Item Env:DEMO_HABILITADA -ErrorAction SilentlyContinue } else { $env:DEMO_HABILITADA = $prevDemo }
+        }
     }
     'matriz' {
         Write-Paso 'Matriz de cobertura: resultados SOLO desde evidencias/ y regeneración de docs\MATRIZ-COBERTURA.md'
