@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { tiene, usuario } from '../auth';
 import { R } from '../permisos';
 
+const DEMO_HABILITADA = import.meta.env.VITE_DEMO_HABILITADA === 'true';
+
 const ACCESOS: [string, string, string, string[], string][] = [
   ['/clientes', '👥 Clientes (CRM)', 'Buscar, registrar y consultar la ficha 360° (P-01).', R.crm, 'RF1.1–RF1.10'],
   ['/segmentacion', '🎯 Segmentación y campañas', 'Criterios configurables y promociones con consentimiento (P-02).', R.segmentacion, 'RF1.8, RF5.4'],
@@ -22,7 +24,7 @@ export default function Inicio() {
         <p className="tenue">Elija un módulo. El menú muestra solo lo que su rol permite; el backend vuelve a verificar cada operación.</p>
       </div>
       <div className="cuadricula">
-        {ACCESOS.filter(([, , , rs]) => tiene(...rs)).map(([a, t, d, , rf]) => (
+        {ACCESOS.filter(([a, , , rs]) => (a !== '/laboratorio' || DEMO_HABILITADA) && tiene(...rs)).map(([a, t, d, , rf]) => (
           <Link key={a} to={a} className="tarjeta" style={{ textDecoration: 'none', color: 'inherit' }} data-testid={`acceso-${a.slice(1)}`}>
             <h3>{t}</h3>
             <p className="tenue">{d}</p>
