@@ -5,6 +5,8 @@ WORKDIR /app
 COPY frontend-backoffice/package.json frontend-backoffice/package-lock.json* ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend-backoffice/ ./
+ARG VITE_DEMO_HABILITADA=false
+ENV VITE_DEMO_HABILITADA=$VITE_DEMO_HABILITADA
 RUN npm run build
 
 FROM node:22-alpine AS tienda
