@@ -1,2 +1,4 @@
 infra/db/backups/*.dump
 infra/db/backups/*.sha256
+frontend-backoffice/dist/
+frontend-storefront/dist/
