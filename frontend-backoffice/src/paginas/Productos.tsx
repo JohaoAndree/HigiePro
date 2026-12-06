@@ -32,8 +32,7 @@ export default function Productos() {
           <select value={aplicado.sede} onChange={(e) => setAplicado({ ...aplicado, sede: e.target.value })}><option>LIMA</option><option>AREQUIPA</option></select>
           <button className="btn btn-sec" type="submit">Buscar</button>
         </form>
-        {tiene('SUPERVISOR_VENTAS', 'ALMACEN') && <button className="btn btn-sec" onClick={() => accion(() => api('/api/pedidos/stock/sincronizar', { metodo: 'POST', cuerpo: {} }),
-          (r) => `Sincronización: ${r.actualizados} actualizados, ${r.creados} creados, ${r.noSincronizados} sin sincronizar (${r.duracionMs} ms). ${r.errores.join(' ')}`)}>Sincronizar ahora</button>}
+        {tiene('SUPERVISOR_VENTAS', 'ALMACEN') && <button className="btn btn-sec" type="button" onClick={() => { stock.recargar(); publicaciones.recargar(); setOk('Disponibilidad recargada (sincronización automática cada 5 min en el worker).'); }}>↻ Recargar stock</button>}
       </>}>
         <Tabla filas={stock.datos?.items ?? []} clave={(s) => s.sku + s.sede} columnas={[
           ['Producto', (s) => <><b>{s.nombre}</b><div className="tenue">{s.sku} · {s.presentacion}</div></>], ['Sede', (s) => s.sede],
