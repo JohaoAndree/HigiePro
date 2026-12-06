@@ -15,7 +15,7 @@ export default function Dashboard() {
   const [auto, setAuto] = useState(true);
   const [detalle, setDetalle] = useState<any>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const [nuevo, setNuevo] = useState({ codigo: '', nombre: '', fuente: 'hecho_venta', medida: 'PROMEDIO_MONTO', campo: 'canal', valor: 'ECOMMERCE', formato: 'moneda' });
+  const [nuevo, setNuevo] = useState({ codigo: '', nombre: '', fuente: 'hechos_ventas', medida: 'PROMEDIO_MONTO', campo: 'canal', valor: 'ECOMMERCE', formato: 'moneda' });
 
   const cargar = async () => {
     const t0 = performance.now();
@@ -81,7 +81,7 @@ export default function Dashboard() {
                 <div className="kpi-nota">{i.error ?? i.descripcion}</div>
                 <div className="acciones" style={{ marginTop: 6 }}>
                   <button className="btn btn-sec btn-mini" onClick={() => verRegistros(i.codigo)} data-testid={`registros-${i.codigo}`}>Registros</button>
-                  {['hecho_venta', 'hecho_pedido', 'hecho_caso'].includes(i.fuente) && <button className="btn btn-sec btn-mini" onClick={() => conciliar(i.codigo)} data-testid={`conciliar-${i.codigo}`}>Conciliar</button>}
+                  {['hechos_ventas', 'hechos_pedidos', 'hechos_casos'].includes(i.fuente) && <button className="btn btn-sec btn-mini" onClick={() => conciliar(i.codigo)} data-testid={`conciliar-${i.codigo}`}>Conciliar</button>}
                   {!i.es_base && <span className="chip chip-violeta">nuevo · {i.creado_por}</span>}
                 </div>
               </div>
@@ -91,7 +91,7 @@ export default function Dashboard() {
             {series.map((i) => (
               <Seccion key={i.codigo} titulo={i.nombre} acciones={<>
                 <button className="btn btn-sec btn-mini" onClick={() => verRegistros(i.codigo)}>Registros</button>
-                {['hecho_venta', 'hecho_pedido', 'hecho_caso'].includes(i.fuente) && <button className="btn btn-sec btn-mini" onClick={() => conciliar(i.codigo)}>Conciliar</button>}</>}>
+                {['hechos_ventas', 'hechos_pedidos', 'hechos_casos'].includes(i.fuente) && <button className="btn btn-sec btn-mini" onClick={() => conciliar(i.codigo)}>Conciliar</button>}</>}>
                 <div style={{ height: 230 }} data-testid={`grafico-${i.codigo}`}>
                   <ResponsiveContainer>
                     {i.visual === 'linea' ? (
@@ -137,7 +137,7 @@ export default function Dashboard() {
                 <div className="campo"><label className="requerido">Código</label><input value={nuevo.codigo} onChange={(e) => setNuevo({ ...nuevo, codigo: e.target.value.toUpperCase() })} required data-testid="indicador-codigo" /></div>
                 <div className="campo"><label className="requerido">Nombre</label><input value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} required data-testid="indicador-nombre" /></div>
                 <div className="campo"><label>Fuente</label><select value={nuevo.fuente} onChange={(e) => setNuevo({ ...nuevo, fuente: e.target.value })}>
-                  <option value="hecho_venta">Ventas</option><option value="hecho_pedido">Pedidos</option><option value="hecho_caso">Casos</option><option value="hecho_cliente">Clientes</option></select></div>
+                  <option value="hechos_ventas">Ventas</option><option value="hechos_pedidos">Pedidos</option><option value="hechos_casos">Casos</option><option value="hecho_cliente">Clientes</option></select></div>
                 <div className="campo"><label>Medida</label><select value={nuevo.medida} onChange={(e) => setNuevo({ ...nuevo, medida: e.target.value })}>
                   {['CONTAR', 'SUMAR_MONTO', 'SUMAR_UNIDADES', 'PROMEDIO_MONTO', 'CONTAR_CLIENTES'].map((m) => <option key={m}>{m}</option>)}</select></div>
                 <div className="campo"><label>Filtro (campo = valor)</label><div className="filtros"><input value={nuevo.campo} onChange={(e) => setNuevo({ ...nuevo, campo: e.target.value })} style={{ width: 110 }} />
