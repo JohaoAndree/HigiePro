@@ -37,9 +37,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $Url = 'https://localhost'
-$Proyecto = @('compose', '-p', 'higiepro', '--profile', 'lab')
-$UpstreamNormal = 'server 172.28.0.10:8080 max_fails=1 fail_timeout=10s;'
-$UpstreamHa = 'server 172.28.0.10:8080 max_fails=1 fail_timeout=10s; server 172.28.0.11:8080 max_fails=1 fail_timeout=10s;'
+$Proyecto = @('compose', '-p', 'higiepro', '--profile', 'demo')
+$UpstreamHa = 'server higiepro-backend-1:8080 max_fails=2 fail_timeout=4s; server higiepro-backend-2:8080 max_fails=2 fail_timeout=4s;'
 $Secreto = ((Get-Content .env | Where-Object { $_ -match '^PRUEBAS_CLIENT_SECRET=' }) -replace '^PRUEBAS_CLIENT_SECRET=', '').Trim()
 
 function Write-Paso([string]$Texto) { Write-Host "`n==> $Texto" -ForegroundColor Cyan }
@@ -249,10 +248,8 @@ function Set-Configuracion([string]$Upstream, [string]$Bulkhead) {
 
 switch ($Accion) {
     'normal' {
-        Write-Paso 'Configuración NORMAL: tienda, back-office, Keycloak, backend (1 réplica), PostgreSQL, worker, simuladores y laboratorio'
-        Set-Configuracion $UpstreamNormal '10'
-        Get-Docker compose -p higiepro --profile ha stop higiepro-backend-2 | Out-Null
-        Get-Docker compose -p higiepro --profile ha rm -f higiepro-backend-2 | Out-Null
+        Write-Paso 'Configuración NORMAL/DEMO: tienda, back-office, Keycloak, backend (2 réplicas activas), PostgreSQL, worker y perfil demo (simuladores, mailpit y laboratorio)'
+        Set-Configuracion $UpstreamHa '10'
         if ($SinConstruir) { Invoke-Docker @Proyecto up -d } else { Invoke-Docker @Proyecto up -d --build }
         Wait-Salud
         Show-Urls
@@ -260,15 +257,11 @@ switch ($Accion) {
     }
     'prueba-rapida' { Invoke-PruebaRapida }
     'ha' {
-        Write-Paso 'Configuración ALTA DISPONIBILIDAD: dos réplicas del backend detrás de Nginx (bulkhead 5 por réplica = 10 en total)'
-        Set-Configuracion $UpstreamHa '5'
-        # Cambio escalonado: 1) se agrega backend-2, 2) Nginx pasa a balancear entre ambas, 3) backend-1 se recrea con bulkhead 5
-        # mientras backend-2 atiende. Así el cambio de configuración no interrumpe el servicio.
-        Invoke-Docker compose -p higiepro --profile ha --profile lab up -d --no-deps higiepro-backend-2
-        Wait-Replica 'higiepro-higiepro-backend-2-1'
-        Invoke-Docker compose -p higiepro --profile ha --profile lab up -d --no-deps --force-recreate higiepro-proxy
-        Invoke-Docker compose -p higiepro --profile ha --profile lab up -d --no-deps higiepro-backend-1
+        Write-Paso 'Verificación ALTA DISPONIBILIDAD: dos réplicas del backend activas por defecto detrás de Nginx (bulkhead 10 por réplica)'
+        Set-Configuracion $UpstreamHa '10'
+        Invoke-Docker @Proyecto up -d --no-deps higiepro-backend-1 higiepro-backend-2 higiepro-proxy
         Wait-Replica 'higiepro-higiepro-backend-1-1'
+        Wait-Replica 'higiepro-higiepro-backend-2-1'
         Wait-Salud
         Write-Paso 'Distribución de 20 solicitudes por réplica (cabecera X-Instancia)'
         $cuenta = @{}
@@ -288,7 +281,7 @@ switch ($Accion) {
         $dia = Get-Date -Format 'yyyyMMdd'
         $hora = Get-Date -Format 'HHmmss'
         New-Item -ItemType Directory -Force -Path "evidencias\${dia}_CARGA" | Out-Null
-        Invoke-Docker compose -p higiepro --profile carga run --rm -e VUS=$Vus -e DURACION=$Duracion -e CONFIGURACION=$config -e "EVIDENCIA_BASE=/evidencias/${dia}_CARGA/${hora}" k6 run --quiet /scripts/rendimiento.js
+        Invoke-Docker compose -p higiepro --profile test run --rm -e VUS=$Vus -e DURACION=$Duracion -e CONFIGURACION=$config -e "EVIDENCIA_BASE=/evidencias/${dia}_CARGA/${hora}" k6 run --quiet /scripts/rendimiento.js
         Write-Ok "Informe: evidencias\${dia}_CARGA\${hora}_carga-k6.md (y .json para el laboratorio)"
     }
     'degradado' {
@@ -316,18 +309,16 @@ switch ($Accion) {
         Invoke-Escenario $Nombre $cuerpo | Out-Null
     }
     'estado' {
-        Invoke-Docker compose -p higiepro --profile ha --profile lab ps
+        Invoke-Docker compose -p higiepro --profile demo ps
         Show-Urls
     }
     'parar' {
         Write-Paso 'Deteniendo SOLO los contenedores del proyecto higiepro (los datos se conservan)'
-        Invoke-Docker compose -p higiepro --profile ha --profile lab --profile carga stop
+        Invoke-Docker compose -p higiepro --profile demo --profile test stop
     }
     'recuperar' {
         Write-Paso 'Recuperando: inicia contenedores detenidos del proyecto, simuladores en modo normal, adaptadores por defecto y reloj ×1'
-        Invoke-Docker compose -p higiepro --profile lab start
-        $b2 = Get-EstadoContenedor 'higiepro-higiepro-backend-2-1'
-        if ($b2 -eq 'exited') { Invoke-Docker compose -p higiepro --profile ha start higiepro-backend-2 }
+        Invoke-Docker compose -p higiepro --profile demo start
         Wait-Salud
         $t = Get-Token 'demo.tecnico'
         $r = Invoke-Api -Metodo POST -Ruta '/lab/api/recuperar' -Token $t
@@ -341,7 +332,7 @@ switch ($Accion) {
     'limpiar' {
         if (-not $Confirmar) { throw 'Esto elimina los contenedores y el volumen de datos higiepro-pgdata del proyecto. Repita con -Confirmar.' }
         Write-Paso 'Eliminando contenedores, red y volumen del proyecto higiepro (las evidencias en .\evidencias se conservan)'
-        Invoke-Docker compose -p higiepro --profile ha --profile lab --profile carga down -v --remove-orphans
+        Invoke-Docker compose -p higiepro --profile demo --profile test down -v --remove-orphans
     }
     'semilla-carga' { Invoke-SemillaCarga }
     'certificado' {
