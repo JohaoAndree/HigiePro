@@ -111,7 +111,8 @@ public class MonitorAlertasExternas implements HealthIndicator {
         Instant alerta = ultimaAlertaEn.get();
         boolean alertaReciente = alerta != null && Duration.between(alerta, Instant.now()).compareTo(VENTANA_DEGRADACION) <= 0;
 
-        Health.Builder builder = (circuitoDegradado || fallosAltos || alertaReciente) ? Health.down() : Health.up();
+        boolean degradado = circuitoDegradado || fallosAltos || alertaReciente;
+        Health.Builder builder = Health.up().withDetail("estadoProveedores", degradado ? "DEGRADADO" : "OK");
         builder.withDetail("circuitos", estados);
         if (alerta != null) builder.withDetail("ultimaAlertaEn", alerta.toString());
         if (ultimoMotivo.get() != null) builder.withDetail("ultimoMotivo", ultimoMotivo.get());
