@@ -41,3 +41,21 @@ export async function probarSoloAdicion(tabla, id) {
     await c.end();
   }
 }
+
+/** Sincroniza el stock físico de un lote de laboratorio tras verificar el simulador (LAB_PG_URL_APP). */
+export async function fijarStockLaboratorio(sku, sede, fisico) {
+  const url = process.env.LAB_PG_URL_APP;
+  if (!url) throw new Error('LAB_PG_URL_APP no configurada para fijar stock de laboratorio');
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    await c.query(
+      `INSERT INTO pedidos.stock_producto (sku, sede, fisico, reservado, fisico_reportado, sincronizado_en, fuente)
+       VALUES ($1, $2, $3, 0, $3, clock_timestamp(), 'LAB')
+       ON CONFLICT (sku, sede) DO UPDATE SET fisico = $3, fisico_reportado = $3, sincronizado_en = clock_timestamp()`,
+      [sku, sede, fisico],
+    );
+  } finally {
+    await c.end();
+  }
+}
