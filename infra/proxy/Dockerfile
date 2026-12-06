@@ -25,4 +25,4 @@ COPY infra/proxy/05-certificados.sh /docker-entrypoint.d/05-certificados.sh
 RUN chmod +x /docker-entrypoint.d/05-certificados.sh && rm -f /etc/nginx/conf.d/default.conf
 COPY --from=backoffice /app/dist /usr/share/nginx/html/backoffice
 COPY --from=tienda /app/dist /usr/share/nginx/html/tienda
-EXPOSE 80 443 8443
+EXPOSE 443 8443
