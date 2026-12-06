@@ -6,7 +6,7 @@ import { api, token, exigir, solicitar } from './http.mjs';
 import { una } from './bd.mjs';
 import * as docker from './docker.mjs';
 import * as evidencias from './evidencias.mjs';
-import { SIM, fijarModo, configuracionActual } from './preparacion.mjs';
+import { SIM, fijarModo, configuracionActual, relojFactor } from './preparacion.mjs';
 import * as integridad from './escenarios-integridad.mjs';
 import * as operacion from './escenarios-operacion.mjs';
 import * as funcionales from './escenarios-funcionales.mjs';
@@ -90,7 +90,7 @@ async function recuperar() {
   for (const [servicio, adaptador] of [['MENSAJERIA', 'MENSAJERIA_A'], ['INVENTARIO', 'LEGADO']]) {
     acciones.push({ servicio, adaptador, status: (await api('PUT', `/api/integracion/proveedores/${servicio}`, { token: tTec, cuerpo: { adaptador } })).status });
   }
-  acciones.push({ reloj: (await api('PUT', '/api/integracion/parametros/RELOJ_FACTOR', { token: tTec, cuerpo: { valor: '1' } })).status });
+  acciones.push({ relojFactor: await relojFactor() });
   try {
     for (const c of await docker.contenedores()) {
       if (['higiepro-backend-1', 'higiepro-backend-2', 'higiepro-worker'].includes(c.servicio) && c.estado !== 'running') {
@@ -137,9 +137,7 @@ const servidor = http.createServer(async (req, res) => {
       return json(res, 200, exigir(await api('PUT', `/api/integracion/proveedores/${b.servicio}`, { token: tTec, cuerpo: { adaptador: b.adaptador } }), 'Adaptador'));
     }
     if (ruta === '/lab/api/reloj' && req.method === 'POST') {
-      const b = await leer(req);
-      const tTec = await token('demo.tecnico');
-      return json(res, 200, exigir(await api('PUT', '/api/integracion/parametros/RELOJ_FACTOR', { token: tTec, cuerpo: { valor: String(b.factor || 1) } }), 'Reloj'));
+      return json(res, 200, { relojFactor: await relojFactor(), nota: 'Reloj controlado vía HIGIEPRO_RELOJ_FACTOR' });
     }
     const mRep = ruta.match(/^\/lab\/api\/replicas\/(higiepro-backend-1|higiepro-backend-2|higiepro-worker)\/(detener|matar|iniciar)$/);
     if (mRep && req.method === 'POST') {
