@@ -98,7 +98,7 @@ public class MonitorAlertasExternas implements HealthIndicator {
                 || fallos >= UMBRAL_FALLOS_CONSECUTIVOS
                 || alertaReciente;
 
-        Health.Builder builder = degradado ? Health.down() : Health.up();
+        Health.Builder builder = Health.up().withDetail("estadoProveedores", degradado ? "DEGRADADO" : "OK");
         builder.withDetail("proveedor", "INVENTARIO")
                 .withDetail("estadoCircuito", estado.name())
                 .withDetail("fallosConsecutivos", fallos);
