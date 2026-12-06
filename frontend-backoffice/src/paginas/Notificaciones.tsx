@@ -48,7 +48,7 @@ export default function Notificaciones() {
       {sel && (
         <Seccion titulo={`Notificación #${sel.id} · ${sel.asunto}`} acciones={<button className="btn btn-sec btn-mini" onClick={() => setSel(null)}>Cerrar</button>}>
           <p>{sel.cuerpo}</p>
-          <p className="tenue">Evento origen <span className="mono">{sel.evento_id}</span> · creado {fecha(sel.evento_creado_en, true)} · reloj ×{Number(sel.reloj_factor)}</p>
+          <p className="tenue">Evento origen <span className="mono">{sel.evento_id}</span> · creado {fecha(sel.evento_creado_en, true)}</p>
           <Tabla filas={sel.bitacora} columnas={[['Intento', (b) => b.intento], ['Fecha y hora', (b) => fecha(b.fecha_hora, true)], ['Proveedor', (b) => b.proveedor],
             ['Resultado', (b) => <Etiqueta valor={b.resultado === 'ENTREGADA' ? 'ENTREGADA' : b.resultado === 'FALLIDA' ? 'FALLIDA' : 'PENDIENTE_REINTENTO'} titulo={b.resultado} />],
             ['Detalle', (b) => b.detalle], ['Duración', (b) => `${b.duracion_ms} ms`]]} />
