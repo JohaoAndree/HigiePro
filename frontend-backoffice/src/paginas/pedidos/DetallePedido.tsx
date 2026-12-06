@@ -98,7 +98,7 @@ export default function DetallePedido() {
           <h3 style={{ marginTop: 12 }}>Operaciones rechazadas</h3>
           <Tabla filas={p.rechazos} columnas={[['Fecha', (r) => fecha(r.creado_en, true)], ['Operación', (r) => r.operacion], ['Motivo', (r) => <span className="chip chip-rojo">{r.motivo}</span>], ['Usuario', (r) => r.usuario], ['Instancia', (r) => r.instancia]]} vacio="Ninguna" />
           <h3 style={{ marginTop: 12 }}>Eventos publicados (bandeja de salida)</h3>
-          <Tabla filas={p.eventos} columnas={[['Evento', (e) => e.tipo], ['Estado', (e) => e.estado], ['Creado', (e) => fecha(e.creado_en, true)], ['Publicado', (e) => fecha(e.publicado_en, true)], ['Id', (e) => <span className="mono">{String(e.id).slice(0, 8)}</span>]]} />
+          <Tabla filas={p.eventos} columnas={[['Evento', (e) => e.tipo_evento], ['Estado', (e) => e.estado], ['Creado', (e) => fecha(e.creado_en, true)], ['Publicado', (e) => fecha(e.publicado_en, true)], ['Id', (e) => <span className="mono">{String(e.id).slice(0, 8)}</span>]]} />
         </Seccion>
       </div>
     </>
