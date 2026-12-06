@@ -244,6 +244,8 @@ function Invoke-SemillaCarga {
 function Set-Configuracion([string]$Upstream, [string]$Bulkhead) {
     $env:HIGIEPRO_UPSTREAM_SERVERS = $Upstream
     $env:INVENTARIO_BULKHEAD_MAX = $Bulkhead
+    $env:HIGIEPRO_DEMO_HABILITADA = 'true'
+    $env:SPRING_PROFILES_ACTIVE = 'demo'
 }
 
 switch ($Accion) {
