@@ -54,3 +54,19 @@ test('Compra web en celular: seleccionar, revisar y pagar (pasarela ficticia)', 
     conclusion: { cumple: pasosHastaRevision <= 5 && desborde <= 1 && camposTarjeta === 0, resumen: `${codigo}: revisión en ${pasosHastaRevision} pasos (incluye iniciar sesión); pago ficticio aprobado` },
   });
 });
+
+test('Libro de Reclamaciones público sin sesión iniciada (RES-02)', async ({ page }) => {
+  await page.goto('/tienda/libro-reclamaciones');
+  await expect(page).toHaveURL(/\/tienda\/libro-reclamaciones/);
+  await expect(page.getByTestId('libro-nombre')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('libro-correo')).toBeVisible();
+  await expect(page.getByTestId('libro-motivo')).toBeVisible();
+  await expect(page.getByTestId('libro-motivo').locator('option')).not.toHaveCount(0);
+  await page.getByTestId('libro-nombre').fill('Consumidor Visitante Prueba');
+  await page.getByTestId('libro-correo').fill('visitante.reclamo@ejemplo.local');
+  await page.getByTestId('libro-detalle').fill('Prueba E2E de registro público en el Libro de Reclamaciones sin sesión iniciada.');
+  await page.getByTestId('libro-enviar').click();
+  await expect(page.getByTestId('libro-registrado')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('codigo-lr')).toHaveText(/^LR-\d{4}-\d{6}$/);
+  await page.screenshot({ path: evidencia('05-libro-reclamaciones-publico.png'), fullPage: true });
+});
