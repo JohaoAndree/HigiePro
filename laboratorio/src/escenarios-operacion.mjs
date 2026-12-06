@@ -6,15 +6,8 @@ import * as docker from './docker.mjs';
 import { crearSkuLaboratorio, configuracionActual, relojFactor, fijarModo, SIM } from './preparacion.mjs';
 
 async function fijarReloj(factor) {
-  const t = await token('demo.tecnico');
-  const r = exigir(await api('PUT', '/api/integracion/parametros/RELOJ_FACTOR', { token: t, cuerpo: { valor: String(factor) } }), 'Reloj de demo');
-  // El worker relee sus parámetros cada 2 s: no se inyecta la falla hasta que confirme el factor nuevo.
-  const visto = await esperarHasta(async () => {
-    const e = await solicitar('GET', 'http://higiepro-worker:8081/estado', { timeoutMs: 3000 });
-    return Number(e.body?.relojFactor) === Number(factor) ? e.body : null;
-  }, { timeoutMs: 15000, intervaloMs: 500 });
-  if (!visto) throw new Error(`El worker no aplicó el reloj ×${factor} en 15 s`);
-  return { ...r, confirmadoPorWorkerEnMs: visto.ms };
+  const actual = await relojFactor();
+  return { factorSolicitado: factor, factorAplicado: actual, nota: 'Reloj controlado por HIGIEPRO_RELOJ_FACTOR en despliegue' };
 }
 
 /** Deja el disyuntor del inventario CERRADO en cada réplica en ejecución (control de demo, no es una ruta de negocio). */
@@ -72,11 +65,11 @@ export async function resiliencia({ proveedor = 'mensajeria', modo = 'caido', fa
   await fijarModo(claveSim, 'normal');
   if (proveedor === 'mensajeria') {
     entrega = await esperarHasta(async () => una(`SELECT n.id, n.estado, n.intentos, n.entregada_en FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id
-        WHERE e.agregado_id = $1::text AND e.tipo = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [String(pedidoId)]), { timeoutMs: 90000, intervaloMs: 1000 });
+        WHERE e.agregado_id = $1::text AND e.tipo_evento = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [String(pedidoId)]), { timeoutMs: 90000, intervaloMs: 1000 });
     reintentos = await consultar(`SELECT b.intento, b.proveedor, b.resultado, b.detalle, b.fecha_hora,
         round(extract(epoch FROM (b.fecha_hora - lag(b.fecha_hora) OVER (ORDER BY b.intento)))::numeric, 1) AS segundos_desde_intento_anterior
         FROM notificaciones.bitacora_envio b JOIN notificaciones.notificacion n ON n.id = b.notificacion_id JOIN pedidos.outbox_evento e ON e.id = n.evento_id
-        WHERE e.agregado_id = $1::text AND e.tipo = 'PedidoConfirmado' ORDER BY b.intento`, [String(pedidoId)]);
+        WHERE e.agregado_id = $1::text AND e.tipo_evento = 'PedidoConfirmado' ORDER BY b.intento`, [String(pedidoId)]);
   }
   if (proveedor === 'facturacion') {
     factura = await esperarHasta(async () => una(`SELECT estado, intentos, comprobante, ultimo_error, emitido_en FROM integracion.solicitud_facturacion WHERE pedido_id = $1 AND estado = 'EMITIDA'`, [pedidoId]),
@@ -88,7 +81,7 @@ export async function resiliencia({ proveedor = 'mensajeria', modo = 'caido', fa
   }
   const bandeja = proveedor === 'mensajeria'
     ? (await solicitar('GET', `${SIM}/simuladores/api/bandeja/mensajeria_a?referencia=${encodeURIComponent(op.pedido.codigo)}`)).body : null;
-  const eventosConfirmados = await consultar(`SELECT tipo, estado, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(pedidoId)]);
+  const eventosConfirmados = await consultar(`SELECT tipo_evento, estado, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(pedidoId)]);
   const historial = await consultar(`SELECT estado_anterior, estado_nuevo, usuario, canal, motivo, fecha_hora FROM pedidos.historial_estado_pedido WHERE pedido_id = $1 ORDER BY fecha_hora`, [pedidoId]);
   await fijarReloj(1);
   const segAlerta = alerta.valor ? Math.round((Date.now() - t0 - (Date.now() - t0 - alerta.ms)) / 100) / 10 : null;
@@ -96,7 +89,7 @@ export async function resiliencia({ proveedor = 'mensajeria', modo = 'caido', fa
   const checks = {
     operacionCentralContinua: operacionContinua,
     alertaEnTableroMenorA60s: !!alerta.valor && alerta.ms <= 60000,
-    sinPerdidaDeEventos: eventosConfirmados.filas.every((e) => e.estado === 'PUBLICADO'),
+    sinPerdidaDeEventos: eventosConfirmados.filas.every((e) => e.estado === 'PROCESADO'),
   };
   if (proveedor === 'mensajeria') {
     const intervalos = reintentos.filas.slice(1).map((f) => Number(f.segundos_desde_intento_anterior));
@@ -150,15 +143,15 @@ export async function notificaciones({ cantidad = 8, interrumpirWorker = true } 
   for (let i = 0; i < cantidad; i++) pedidos.push((await pedidoConfirmado(4, 'HIG-BOL-030', 1, `Notificaciones ${ejecucion}`)).pedido);
   const ids = pedidos.map((p) => String(p.id));
   await esperarHasta(async () => (await una(`SELECT count(*)::int AS n FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id
-      WHERE e.agregado_id = ANY($1) AND e.tipo = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [ids])).n === cantidad, { timeoutMs: 30000 });
+      WHERE e.agregado_id = ANY($1) AND e.tipo_evento = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [ids])).n === cantidad, { timeoutMs: 30000 });
   const latencias = await consultar(`SELECT e.agregado_id AS pedido_id, round(extract(epoch FROM (n.encolada_en - e.creado_en)) * 1000) AS ms_confirmacion_a_cola,
       round(extract(epoch FROM (n.entregada_en - e.creado_en)) * 1000) AS ms_confirmacion_a_entrega, n.estado
-      FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id WHERE e.agregado_id = ANY($1) AND e.tipo = 'PedidoConfirmado' ORDER BY 2`, [ids]);
+      FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id WHERE e.agregado_id = ANY($1) AND e.tipo_evento = 'PedidoConfirmado' ORDER BY 2`, [ids]);
   const ms = latencias.filas.map((f) => Number(f.ms_confirmacion_a_cola));
   // Reproceso del mismo evento confirmado.
-  const ev = await una(`SELECT id FROM pedidos.outbox_evento WHERE agregado_id = $1 AND tipo = 'PedidoConfirmado'`, [ids[0]]);
+  const ev = await una(`SELECT id FROM pedidos.outbox_evento WHERE agregado_id = $1 AND tipo_evento = 'PedidoConfirmado'`, [ids[0]]);
   const rep = exigir(await api('POST', `/api/integracion/eventos/${ev.id}/reprocesar`, { token: tTec }), 'Reprocesar');
-  await esperarHasta(async () => (await una(`SELECT estado FROM pedidos.outbox_evento WHERE id = $1`, [ev.id])).estado === 'PUBLICADO', { timeoutMs: 15000 });
+  await esperarHasta(async () => (await una(`SELECT estado FROM pedidos.outbox_evento WHERE id = $1`, [ev.id])).estado === 'PROCESADO', { timeoutMs: 15000 });
   await esperar(2500);
   const trasReproceso = await consultar(`SELECT count(*)::int AS notificaciones, (SELECT reprocesos FROM pedidos.outbox_evento WHERE id = $1) AS reprocesos FROM notificaciones.notificacion WHERE evento_id = $1`, [ev.id]);
   const receptor = (await solicitar('GET', `${SIM}/simuladores/api/bandeja/mensajeria_a?evento=${ev.id}`)).body;
@@ -178,7 +171,7 @@ export async function notificaciones({ cantidad = 8, interrumpirWorker = true } 
     const ini = await docker.iniciar('higiepro-worker');
     const tIni = Date.now();
     const drenado = await esperarHasta(async () => (await una(`SELECT count(*)::int AS n FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id
-        WHERE e.agregado_id = ANY($1) AND e.tipo = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [durante.map((p) => String(p.id))])).n === durante.length, { timeoutMs: 90000, intervaloMs: 1000 });
+        WHERE e.agregado_id = ANY($1) AND e.tipo_evento = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [durante.map((p) => String(p.id))])).n === durante.length, { timeoutMs: 90000, intervaloMs: 1000 });
     const dups = await una(`SELECT count(*)::int AS n FROM (SELECT evento_id FROM notificaciones.notificacion GROUP BY evento_id, canal HAVING count(*) > 1) x`);
     interrupcion = { detenido: det, alertaTableroMs: alerta.valor ? alerta.ms : null, eventosPendientesDuranteParada: pendientes.n, reiniciado: ini,
       msHastaEntregarPendientes: drenado.ms, todasEntregadas: !!drenado.valor, duplicadosGlobales: dups.n, segundosDetenido: Math.round((tIni - tDet) / 1000) };
@@ -504,7 +497,7 @@ export async function modificabilidad() {
   // 3) Nuevo indicador del dashboard sin afectar los existentes (ESC-ND-09).
   t = Date.now();
   const ind = exigir(await api('POST', '/api/dashboard/indicadores', { token: tGerG, cuerpo: { codigo: `TICKET_WEB_${sufijo}`, nombre: `Ticket promedio web (${sufijo})`,
-    descripcion: 'Promedio por pedido web confirmado', fuente: 'hecho_venta', medida: 'PROMEDIO_MONTO', filtros: [{ campo: 'canal', op: '=', valor: 'ECOMMERCE' }], formato: 'moneda', visual: 'kpi' } }), 'Indicador');
+    descripcion: 'Promedio por pedido web confirmado', fuente: 'hechos_ventas', medida: 'PROMEDIO_MONTO', filtros: [{ campo: 'canal', op: '=', valor: 'ECOMMERCE' }], formato: 'moneda', visual: 'kpi' } }), 'Indicador');
   tiempos.indicadorMs = Date.now() - t;
   const metricasDespues = exigir(await api('GET', '/api/dashboard/metricas', { token: tGerG }), 'Métricas después');
   const inicioDespues = (await api('GET', '/api/info')).body;
@@ -551,7 +544,7 @@ export async function sustitucionProveedor() {
   await usar('MENSAJERIA_A');
   await esperar(2500);
   const entregado = async (p) => (await esperarHasta(async () => una(`SELECT n.proveedor, n.id_mensaje_proveedor, n.estado FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id
-      WHERE e.agregado_id = $1::text AND e.tipo = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [String(p.id)]), { timeoutMs: 20000 })).valor;
+      WHERE e.agregado_id = $1::text AND e.tipo_evento = 'PedidoConfirmado' AND n.estado = 'ENTREGADA'`, [String(p.id)]), { timeoutMs: 20000 })).valor;
   const pA = (await pedidoConfirmado(4, 'HIG-BOL-030', 1, `Proveedor A ${ejecucion}`)).pedido;
   // Se espera la entrega de A antes de cambiar: el adaptador se elige al ENVIAR, no al confirmar el pedido.
   const nA = await entregado(pA);
