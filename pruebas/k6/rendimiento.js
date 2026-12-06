@@ -1,6 +1,7 @@
 // HigiePro · prueba de carga con k6 (configuración CONCURRENCIA Y CARGA).
-// Se ejecuta desde PROYECTO FINAL\codigo con:  .\demo.ps1 carga -Vus 20 -Duracion 60s
-// Entra por la MISMA entrada Nginx (listener interno 8443: mismas rutas y réplicas, sin limit_req) y usa las rutas de negocio.
+// Se ejecuta desde codigo/ con:  .\demo.ps1 carga -Vus 20 -Duracion 60s
+// Puertos Nginx: :8443 es el listener interno para k6/laboratorio (mismas rutas y réplicas, sin limit_req);
+// :443 es la entrada pública HTTPS (con limit_req 20 r/s, V-03). Las escrituras (checkout /api/tienda/checkout y pedidos) usan Idempotency-Key.
 // Umbrales = medidas de 3.5 (ESCC-01 y ESCC-02): catálogo/búsquedas ≤ 2 s p95; ficha, historial y dashboard ≤ 3 s p95; registros ≤ 3 s p95.
 // La carga (usuarios virtuales, pausas y duración) es un SUPUESTO de implementación: el documento no cuantifica el "horario pico".
 import http from 'k6/http';
@@ -62,6 +63,7 @@ function token(usuario) {
 }
 // Sintaxis conservadora: el motor JS de k6 0.50 no acepta spread de objetos, ?? ni ?.
 const conCab = (t, op) => ({ headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, tags: { op: op } });
+const conCabIdem = (t, op, clave) => ({ headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', 'Idempotency-Key': clave }, tags: { op: op } });
 const rellenar = (s, n) => (String(s).length >= n ? String(s) : (new Array(n + 1).join(' ') + s).slice(-n));
 const ajustar = (s, n) => (String(s).length >= n ? String(s) : (s + new Array(n + 1).join(' ')).slice(0, n));
 const unicos = (lista) => lista.filter((x, i) => lista.indexOf(x) === i);
@@ -133,8 +135,9 @@ export function registro(d) {
   const cliente = elegir(d.clientesCarga);
   if (Math.random() < 0.5) {
     const sku = 'CARGA-' + ('0000' + (1 + Math.floor(Math.random() * 2000))).slice(-5);
+    const clave = 'k6-' + __VU + '-' + __ITER + '-' + Date.now();
     const res = http.post(`${BASE}/api/pedidos`, JSON.stringify({ clienteId: cliente, sede: 'LIMA', canal: 'B2B', observacion: 'Pedido de prueba de carga (k6)',
-      lineas: [{ sku, cantidad: 1 + Math.floor(Math.random() * 3) }] }), conCab(d.t.comercial, 'registro_pedido'));
+      lineas: [{ sku, cantidad: 1 + Math.floor(Math.random() * 3) }] }), conCabIdem(d.t.comercial, 'registro_pedido', clave));
     check(res, { 'pedido registrado 200/201': (x) => x.status === 200 || x.status === 201 });
   } else {
     const res = http.post(`${BASE}/api/atencion/casos`, JSON.stringify({ tipoCaso: 'CONSULTA', clienteId: cliente, motivoCodigo: elegir(['PRECIOS', 'DISPONIBILIDAD', 'FICHA_TECNICA']),
