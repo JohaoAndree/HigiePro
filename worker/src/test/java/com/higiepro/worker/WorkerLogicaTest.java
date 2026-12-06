@@ -2,7 +2,11 @@ package com.higiepro.worker;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.higiepro.worker.comun.EstadoFuentes;
+import com.higiepro.worker.comun.Parametros;
 import com.higiepro.worker.consumidores.ConsumidorNotificaciones;
+import com.higiepro.worker.integracion.mensajeria.PuertoMensajeria;
+import com.higiepro.worker.integracion.mensajeria.SelectorMensajeria;
+import com.higiepro.worker.notificaciones.DespachadorNotificacionesService;
 import com.higiepro.worker.outbox.ConsumidorEventos;
 import com.higiepro.worker.outbox.Evento;
 import com.higiepro.worker.outbox.OutboxPollerService;
@@ -12,11 +16,14 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.net.ConnectException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -135,5 +142,58 @@ class WorkerLogicaTest {
         consumidor.procesar(evento);
 
         verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void parametrosCalculaReintentosExponencialesConRelojFactor1() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        Parametros parametros = new Parametros(jdbc, 1.0);
+
+        assertEquals(List.of(1, 2, 5, 10, 30), parametros.calendarioMinutos());
+        assertEquals(6, parametros.maximoIntentos());
+        assertEquals(Duration.ofMinutes(1), parametros.esperaTras(1));
+        assertEquals(Duration.ofMinutes(2), parametros.esperaTras(2));
+        assertEquals(Duration.ofMinutes(5), parametros.esperaTras(3));
+        assertEquals(Duration.ofMinutes(10), parametros.esperaTras(4));
+        assertEquals(Duration.ofMinutes(30), parametros.esperaTras(5));
+    }
+
+    @Test
+    void despachadorProgramaReintentosExponencialesAlFallarProveedor() throws Exception {
+        int[] minutosEsperados = {1, 2, 5, 10, 30};
+        for (int intentosPrevios = 0; intentosPrevios < minutosEsperados.length; intentosPrevios++) {
+            JdbcTemplate jdbc = mock(JdbcTemplate.class);
+            Parametros parametros = new Parametros(jdbc, 1.0);
+            EstadoFuentes fuentes = mock(EstadoFuentes.class);
+            SelectorMensajeria selector = mock(SelectorMensajeria.class);
+            PuertoMensajeria proveedor = mock(PuertoMensajeria.class);
+            when(proveedor.nombre()).thenReturn("PROVEEDOR_TEST");
+            when(proveedor.enviar(any())).thenThrow(new ConnectException("Conexión rechazada"));
+            when(selector.activo()).thenReturn(proveedor);
+
+            UUID eventoId = UUID.randomUUID();
+            when(jdbc.queryForList(contains("FOR UPDATE SKIP LOCKED"), eq(1)))
+                    .thenReturn(List.of(Map.of(
+                            "id", 10L,
+                            "evento_id", eventoId,
+                            "destinatario", "cliente@higiepro.local",
+                            "asunto", "Asunto",
+                            "cuerpo", "Cuerpo",
+                            "referencia", "PED-1",
+                            "intentos", intentosPrevios)));
+
+            DespachadorNotificacionesService despachador = new DespachadorNotificacionesService(
+                    jdbc, selector, parametros, fuentes, 1, 1.0);
+            despachador.despachar();
+
+            double segundosEsperados = minutosEsperados[intentosPrevios] * 60.0;
+            verify(jdbc).update(
+                    contains("estado = 'PENDIENTE_REINTENTO', intentos = ?"),
+                    eq(intentosPrevios + 1),
+                    eq("PROVEEDOR_TEST"),
+                    any(),
+                    eq(segundosEsperados),
+                    eq(10L));
+        }
     }
 }
