@@ -17,7 +17,7 @@ export async function atencionYCrm() {
   const enCrm = await esperarHasta(async () => una(`SELECT p.estado, p.asociado_en, p.actualizado_en, p.evento_creado_en,
       round(extract(epoch FROM (p.actualizado_en - p.evento_creado_en)) * 1000) AS ms_evento_a_crm
       FROM crm.pedido_cliente p JOIN pedidos.outbox_evento e ON e.id = p.ultimo_evento_id
-      WHERE p.pedido_id = $1 AND p.estado = 'CONFIRMADO' AND e.tipo = 'PedidoConfirmado'`, [ped.id]), { timeoutMs: 20000, intervaloMs: 200 });
+      WHERE p.pedido_id = $1 AND p.estado = 'CONFIRMADO' AND e.tipo_evento = 'PedidoConfirmado'`, [ped.id]), { timeoutMs: 20000, intervaloMs: 200 });
   pasos.push(`Pedido ${ped.codigo} confirmado; en el CRM como CONFIRMADO ${enCrm ? `${enCrm.valor.ms_evento_a_crm} ms después del evento` : 'NO llegó en 20 s'}`);
   // 2) Incidencia con el pedido de OTRO cliente (Hotel Sillar, cliente 3) → rechazo.
   const ajena = await api('POST', '/api/atencion/casos', { token: tAte, cuerpo: { tipoCaso: 'INCIDENCIA', clienteId: 3, pedidoId: ped.id, motivoCodigo: 'ENVASE_DANADO',
@@ -35,7 +35,7 @@ export async function atencionYCrm() {
   const respondido = exigir(await api('POST', `/api/atencion/casos/${caso.id}/respuestas`, { token: tAte, cuerpo: { descripcion: 'Se repone el paquete en el próximo despacho sin costo.', version: asignado.version } }), 'Responder');
   const cerrado = exigir(await api('POST', `/api/atencion/casos/${caso.id}/cerrar`, { token: tSup, cuerpo: { resultado: 'Reposición acordada con el cliente', version: respondido.version } }), 'Cerrar');
   pasos.push(`Asignado → respuesta registrada → cerrado: ${cerrado.estado}`);
-  const historial = await consultar(`SELECT estado_anterior, estado_nuevo, usuario, canal, observacion, fecha_hora FROM atencion.historial_estado_caso WHERE caso_id = $1 ORDER BY fecha_hora, id`, [caso.id]);
+  const historial = await consultar(`SELECT estado_anterior, estado_nuevo, usuario, canal, observacion, fecha_hora FROM atencion.bitacora_reclamo WHERE caso_id = $1 ORDER BY fecha_hora, id`, [caso.id]);
   const casoCrm = await esperarHasta(async () => una(`SELECT estado, pedido_codigo, actualizado_en FROM crm.caso_cliente WHERE caso_id = $1 AND estado = 'CERRADO'`, [caso.id]), { timeoutMs: 20000, intervaloMs: 300 });
   const notificaciones = await consultar(`SELECT tipo, estado, proveedor, destinatario FROM notificaciones.notificacion WHERE referencia = $1 ORDER BY id`, [caso.codigoCaso]);
   const checks = {
@@ -68,9 +68,9 @@ const ms = (micros) => (micros == null ? 'n/d' : `${(micros / 1000).toFixed(3).r
 async function esperarPropagacion(pedidoId) {
   return esperarHasta(async () => {
     const f = await una(`SELECT
-        (SELECT count(*) FROM pedidos.outbox_evento WHERE agregado_id = $1 AND tipo = 'PedidoConfirmado' AND estado = 'PUBLICADO')::int AS publicados,
+        (SELECT count(*) FROM pedidos.outbox_evento WHERE agregado_id = $1 AND tipo_evento = 'PedidoConfirmado' AND estado = 'PROCESADO')::int AS publicados,
         (SELECT estado FROM crm.pedido_cliente WHERE pedido_id = $2) AS estado_crm,
-        (SELECT n.estado FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id WHERE e.agregado_id = $1 AND e.tipo = 'PedidoConfirmado' LIMIT 1) AS notificacion`,
+        (SELECT n.estado FROM notificaciones.notificacion n JOIN pedidos.outbox_evento e ON e.id = n.evento_id WHERE e.agregado_id = $1 AND e.tipo_evento = 'PedidoConfirmado' LIMIT 1) AS notificacion`,
     [String(pedidoId), Number(pedidoId)]);
     return f.publicados > 0 && f.estado_crm === 'CONFIRMADO' && f.notificacion === 'ENTREGADA' ? f : null;
   }, { timeoutMs: 20000, intervaloMs: 400 });
@@ -157,7 +157,7 @@ export async function carrera({ lineaExtraSinStock = false } = {}) {
   let notif = null;
   if (ganador) {
     historial = await consultar(`SELECT estado_anterior, estado_nuevo, usuario, canal, motivo, instancia, fecha_hora FROM pedidos.historial_estado_pedido WHERE pedido_id = $1 ORDER BY fecha_hora, id`, [ganador.pedidoId]);
-    eventos = await consultar(`SELECT id, tipo, estado, creado_en, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(ganador.pedidoId)]);
+    eventos = await consultar(`SELECT id, tipo_evento, estado, creado_en, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(ganador.pedidoId)]);
     crm = await consultar(`SELECT cliente_id, codigo_pedido, estado, asociado_en, actualizado_en, round(extract(epoch FROM (actualizado_en - evento_creado_en))*1000) AS ms_evento_a_crm
         FROM crm.pedido_cliente WHERE pedido_id = $1`, [ganador.pedidoId]);
     notif = await consultar(`SELECT n.id, n.estado, n.destinatario, n.proveedor, n.intentos, n.encolada_en, n.entregada_en,
@@ -272,7 +272,7 @@ export async function idempotencia() {
   ver.push({ titulo: 'Stock reservado = suma de reservas activas', ...stock });
   const pagos = await consultar(`SELECT referencia, estado, callbacks_recibidos, callbacks_duplicados FROM integracion.transaccion_pago WHERE referencia = $1`, [ref]);
   ver.push({ titulo: 'Transacción de pago y callbacks', ...pagos });
-  const eventos = await consultar(`SELECT tipo, count(*)::int AS cantidad FROM pedidos.outbox_evento WHERE agregado_id = $1::text GROUP BY tipo ORDER BY tipo`, [String(a.body?.pedido?.id)]);
+  const eventos = await consultar(`SELECT tipo_evento, count(*)::int AS cantidad FROM pedidos.outbox_evento WHERE agregado_id = $1::text GROUP BY tipo_evento ORDER BY tipo_evento`, [String(a.body?.pedido?.id)]);
   ver.push({ titulo: 'Eventos del pedido web (un solo PedidoConfirmado)', ...eventos });
   const resConf = await consultar(`SELECT count(*)::int AS reservas, (SELECT estado FROM pedidos.pedido WHERE id = $1) AS estado FROM pedidos.reserva_stock WHERE pedido_id = $1`, [ped.id]);
   ver.push({ titulo: 'Pedido B2B con triple clic', ...resConf });
@@ -285,7 +285,7 @@ export async function idempotencia() {
     contenidoIncompatibleRechazado: c.status === 409 && c.body?.codigo === 'IDEMPOTENCIA_CONFLICTO',
     unaReservaPorPedido: pedidosClave.filas.every((f) => f.reservas === 1) && pedidosClave.filas.length === 2,
     sinReservasRedundantes: stock.filas[0]?.reservado === stock.filas[0]?.suma_reservas,
-    callbacksSinDuplicar: (eventos.filas.find((e) => e.tipo === 'PedidoConfirmado')?.cantidad || 0) === 1 && pagos.filas[0]?.callbacks_duplicados === 3,
+    callbacksSinDuplicar: (eventos.filas.find((e) => e.tipo_evento === 'PedidoConfirmado')?.cantidad || 0) === 1 && pagos.filas[0]?.callbacks_duplicados === 3,
     tripleClicUnaConfirmacion: conf.resultados.filter((r) => r.body?.resultado === 'CONFIRMADO').length === 1 && resConf.filas[0]?.reservas === 1,
   };
   const cumple = Object.values(checks).every(Boolean);
@@ -461,21 +461,21 @@ export async function trazabilidad() {
   await esperarHasta(async () => (await una(`SELECT count(*)::int AS n FROM pedidos.outbox_evento WHERE agregado_id = $1::text AND estado = 'PENDIENTE'`, [String(ped.id)])).n === 0, { timeoutMs: 10000 });
 
   const histPed = await consultar(`SELECT id, estado_anterior, estado_nuevo, usuario, canal, motivo, instancia, fecha_hora FROM pedidos.historial_estado_pedido WHERE pedido_id = $1 ORDER BY fecha_hora, id`, [ped.id]);
-  const histCaso = await consultar(`SELECT id, estado_anterior, estado_nuevo, responsable, usuario, canal, instancia, fecha_hora FROM atencion.historial_estado_caso WHERE caso_id = $1 ORDER BY fecha_hora, id`, [caso.id]);
-  const eventos = await consultar(`SELECT id, tipo, usuario, instancia, estado, creado_en, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(ped.id)]);
+  const histCaso = await consultar(`SELECT id, estado_anterior, estado_nuevo, responsable, usuario, canal, instancia, fecha_hora FROM atencion.bitacora_reclamo WHERE caso_id = $1 ORDER BY fecha_hora, id`, [caso.id]);
+  const eventos = await consultar(`SELECT id, tipo_evento, usuario, instancia, estado, creado_en, publicado_en FROM pedidos.outbox_evento WHERE agregado_id = $1::text ORDER BY creado_en`, [String(ped.id)]);
   const proyecciones = await consultar(`SELECT 'crm.pedido_cliente' AS tabla, estado, actualizado_en FROM crm.pedido_cliente WHERE pedido_id = $1
-      UNION ALL SELECT 'dashboard.hecho_pedido', estado, actualizado_en FROM dashboard.hecho_pedido WHERE pedido_id = $1`, [ped.id]);
+      UNION ALL SELECT 'dashboard.hechos_pedidos', estado, actualizado_en FROM dashboard.hechos_pedidos WHERE pedido_id = $1`, [ped.id]);
   const notifs = await consultar(`SELECT n.tipo, n.estado, n.destinatario, n.encolada_en, n.entregada_en, b.intento, b.proveedor, b.resultado, b.fecha_hora
       FROM notificaciones.notificacion n LEFT JOIN notificaciones.bitacora_envio b ON b.notificacion_id = n.id WHERE n.referencia = $1 ORDER BY n.id, b.id`, [ped.codigo]);
   const completos = histPed.filas.every((h) => h.usuario && h.fecha_hora && h.estado_nuevo && h.canal && (h.estado_anterior || h.id === histPed.filas[0].id))
     && histCaso.filas.every((h) => h.usuario && h.fecha_hora && h.estado_nuevo && h.canal);
   const soloAdicion = await probarSoloAdicion('pedidos.historial_estado_pedido', histPed.filas[0]?.id);
-  const soloAdicionCaso = await probarSoloAdicion('atencion.historial_estado_caso', histCaso.filas[0]?.id);
+  const soloAdicionCaso = await probarSoloAdicion('atencion.bitacora_reclamo', histCaso.filas[0]?.id);
   const checks = {
     transicionesPedidoCompletas: histPed.filas.length >= 5 && completos,
     transicionesCasoCompletas: histCaso.filas.length >= 4,
     mismoIdDesdeUi: conf.solicitudId === `${ejecucion}-confirmar`,
-    eventosPublicados: eventos.filas.length >= 5 && eventos.filas.every((e) => e.estado === 'PUBLICADO'),
+    eventosPublicados: eventos.filas.length >= 5 && eventos.filas.every((e) => e.estado === 'PROCESADO'),
     historialSoloAdicion: soloAdicion.rechazado === true && soloAdicionCaso.rechazado === true,
   };
   const cumple = Object.values(checks).every(Boolean);
