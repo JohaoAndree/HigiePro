@@ -140,7 +140,7 @@ class IntegracionPostgresIT {
     @Test
     void idempotenciaPedidoWebSinDuplicadosEscc10() {
         BigDecimal precioVigente = jdbc.queryForObject(
-                "SELECT precio_vigente FROM integracion.catalogo_maestro WHERE sku = 'HIG-JAB-001'", BigDecimal.class);
+                "SELECT precio_vigente FROM integracion.producto WHERE sku = 'HIG-JAB-001'", BigDecimal.class);
         jdbc.update("UPDATE pedidos.stock_producto SET fisico = GREATEST(fisico, reservado + 10) WHERE sku = 'HIG-JAB-001' AND sede = 'LIMA'");
         Map<String, Object> cli = jdbc.queryForMap(
                 "SELECT razon_social, correo, tipo_cliente FROM crm.cliente WHERE id = 6");
