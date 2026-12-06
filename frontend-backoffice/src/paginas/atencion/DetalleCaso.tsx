@@ -32,7 +32,7 @@ export default function DetalleCaso() {
           <div className="acciones" style={{ marginTop: 6 }}>
             <Etiqueta valor={c.estado} /> <Etiqueta valor={c.prioridad} /> <span className="chip chip-gris">{c.tipoCaso}</span>
             {c.libro && <span className="chip chip-violeta" data-testid="codigo-libro">Libro de Reclamaciones {c.libro.codigo}</span>}
-            <span className="tenue">Cliente <Link to={`/clientes/${c.clienteId}`}>{c.clienteNombre}</Link>{c.pedidoId && <> · Pedido <Link to={`/pedidos/${c.pedidoId}`}>{c.pedidoCodigo}</Link></>} · canal {c.canalOrigen} · versión {c.version}</span>
+            <span className="tenue">Cliente {c.clienteId > 0 ? <Link to={`/clientes/${c.clienteId}`}>{c.clienteNombre}</Link> : <>{c.clienteNombre} (visitante)</>}{c.pedidoId && <> · Pedido <Link to={`/pedidos/${c.pedidoId}`}>{c.pedidoCodigo}</Link></>} · canal {c.canalOrigen} · versión {c.version}</span>
           </div>
         </div>
         <button className="btn btn-sec" onClick={() => d.recargar()}>↻ Recargar</button>
