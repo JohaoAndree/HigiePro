@@ -69,11 +69,22 @@ public class LiberadorReservasService {
                     + " min" + (relojFactor > 1 ? ", reloj ×" + relojFactor : "") + "); unidades liberadas";
             jdbc.update("INSERT INTO pedidos.historial_estado_pedido (pedido_id, estado_anterior, estado_nuevo, usuario, canal, motivo, instancia) VALUES (?, 'PENDIENTE_PAGO', 'CANCELADO', 'worker', 'SISTEMA', ?, 'worker')",
                     id, motivo);
+            List<Map<String, Object>> origen = jdbc.queryForList(
+                    "SELECT payload->>'correo' AS correo, payload->>'clienteNombre' AS cliente_nombre "
+                            + "FROM pedidos.outbox_evento WHERE agregado_id = ? AND tipo_evento = 'PedidoRegistrado' "
+                            + "ORDER BY creado_en DESC LIMIT 1",
+                    String.valueOf(id));
+            String correo = origen.isEmpty() ? null : (String) origen.get(0).get("correo");
+            String clienteNombre = !origen.isEmpty() && origen.get(0).get("cliente_nombre") != null
+                    ? (String) origen.get(0).get("cliente_nombre")
+                    : String.valueOf(p.get("cliente_nombre"));
+
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("pedidoId", id);
             payload.put("codigo", p.get("codigo"));
             payload.put("clienteId", p.get("cliente_id"));
-            payload.put("clienteNombre", p.get("cliente_nombre"));
+            payload.put("clienteNombre", clienteNombre);
+            if (correo != null && !correo.isBlank()) payload.put("correo", correo);
             payload.put("tipoCliente", p.get("tipo_cliente"));
             payload.put("canal", p.get("canal"));
             payload.put("sede", p.get("sede"));
