@@ -74,24 +74,49 @@ export function MisNotificaciones() {
 export function LibroReclamaciones() {
   const [motivos, setMotivos] = useState<any[]>([]);
   const [pedidos, setPedidos] = useState<any[]>([]);
-  const [v, setV] = useState({ tipoRegistro: 'RECLAMO', pedidoId: '', motivoCodigo: '', detalle: '', pedidoConsumidor: '', montoReclamado: '' });
+  const [misReclamos, setMisReclamos] = useState<any[] | null>(null);
+  const [v, setV] = useState({ tipoRegistro: 'RECLAMO', pedidoId: '', motivoCodigo: '', detalle: '', pedidoConsumidor: '', montoReclamado: '', nombreConsumidor: '', correoConsumidor: '' });
   const [resultado, setResultado] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const haySesion = autenticado();
+
+  const cargarMisReclamos = () =>
+    api('/api/tienda/libro-reclamaciones/mis-reclamos')
+      .then((r) => setMisReclamos(r.items ?? []))
+      .catch(() => setMisReclamos([]));
+
   useEffect(() => {
-    if (!autenticado()) return;
     api('/api/tienda/libro-reclamaciones/motivos').then((m) => { setMotivos(m); setV((x) => ({ ...x, motivoCodigo: m[0]?.codigo ?? '' })); }).catch(() => {});
-    api('/api/tienda/mis-pedidos').then(setPedidos).catch(() => {});
-  }, []);
+    if (haySesion) {
+      api('/api/tienda/mis-pedidos').then(setPedidos).catch(() => {});
+      cargarMisReclamos();
+    }
+  }, [haySesion]);
+
   const enviar = async (e: any) => {
     e.preventDefault();
     setError(null);
     try {
-      setResultado(await api('/api/tienda/libro-reclamaciones', { metodo: 'POST', cuerpo: { tipoRegistro: v.tipoRegistro, pedidoId: v.pedidoId ? Number(v.pedidoId) : undefined,
-        motivoCodigo: v.motivoCodigo, detalle: v.detalle, pedidoConsumidor: v.pedidoConsumidor, montoReclamado: v.montoReclamado ? Number(v.montoReclamado) : undefined } }));
+      const cuerpo: any = {
+        tipoRegistro: v.tipoRegistro,
+        pedidoId: v.pedidoId ? Number(v.pedidoId) : undefined,
+        motivoCodigo: v.motivoCodigo,
+        detalle: v.detalle,
+        pedidoConsumidor: v.pedidoConsumidor,
+        montoReclamado: v.montoReclamado ? Number(v.montoReclamado) : undefined,
+      };
+      if (!haySesion) {
+        cuerpo.nombreConsumidor = v.nombreConsumidor.trim();
+        cuerpo.correoConsumidor = v.correoConsumidor.trim();
+      }
+      const res = await api('/api/tienda/libro-reclamaciones', { metodo: 'POST', cuerpo });
+      setResultado(res);
+      if (haySesion) cargarMisReclamos();
     } catch (ex: any) { setError(ex.message); }
   };
+
   return (
-    <RequiereSesion texto="El Libro de Reclamaciones asocia tu reclamo a tu cuenta de cliente. Ingresa para registrarlo.">
+    <>
       <div className="tarjeta">
         <h1>📖 Libro de Reclamaciones virtual</h1>
         <p className="tenue">Conforme al Código de Protección y Defensa del Consumidor (Ley N.° 29571). Tu hoja se registra en la Atención al Cliente de HigiePro con un código correlativo.</p>
@@ -100,8 +125,16 @@ export function LibroReclamaciones() {
         ) : (
           <form onSubmit={enviar}>
             {error && <div className="alerta alerta-roja">{error}</div>}
+            {!haySesion && (
+              <>
+                <div className="campo"><label>Nombre completo</label><input required value={v.nombreConsumidor} onChange={(e) => setV({ ...v, nombreConsumidor: e.target.value })} data-testid="libro-nombre" /></div>
+                <div className="campo"><label>Correo electrónico</label><input type="email" required value={v.correoConsumidor} onChange={(e) => setV({ ...v, correoConsumidor: e.target.value })} data-testid="libro-correo" /></div>
+              </>
+            )}
             <div className="campo"><label>Tipo</label><select value={v.tipoRegistro} onChange={(e) => setV({ ...v, tipoRegistro: e.target.value })}><option value="RECLAMO">Reclamo (disconformidad con el producto o servicio)</option><option value="QUEJA">Queja (malestar con la atención)</option></select></div>
-            <div className="campo"><label>Pedido relacionado (opcional)</label><select value={v.pedidoId} onChange={(e) => setV({ ...v, pedidoId: e.target.value })} data-testid="libro-pedido"><option value="">Sin pedido</option>{pedidos.map((p) => <option key={p.id} value={p.id}>{p.codigo} · {moneda(p.total)}</option>)}</select></div>
+            {haySesion && (
+              <div className="campo"><label>Pedido relacionado (opcional)</label><select value={v.pedidoId} onChange={(e) => setV({ ...v, pedidoId: e.target.value })} data-testid="libro-pedido"><option value="">Sin pedido</option>{pedidos.map((p) => <option key={p.id} value={p.id}>{p.codigo} · {moneda(p.total)}</option>)}</select></div>
+            )}
             <div className="campo"><label>Motivo</label><select value={v.motivoCodigo} onChange={(e) => setV({ ...v, motivoCodigo: e.target.value })} data-testid="libro-motivo">{motivos.map((m) => <option key={m.codigo} value={m.codigo}>{m.descripcion}</option>)}</select></div>
             <div className="campo"><label>Detalle</label><textarea rows={4} required value={v.detalle} onChange={(e) => setV({ ...v, detalle: e.target.value })} data-testid="libro-detalle" /></div>
             <div className="campo"><label>¿Qué solicitas?</label><input value={v.pedidoConsumidor} onChange={(e) => setV({ ...v, pedidoConsumidor: e.target.value })} /></div>
@@ -110,6 +143,17 @@ export function LibroReclamaciones() {
           </form>
         )}
       </div>
-    </RequiereSesion>
+      <RequiereSesion texto="Ingresa para consultar el historial de tus reclamos registrados.">
+        <div className="tarjeta" data-testid="mis-reclamos">
+          <h2>Mis reclamos registrados</h2>
+          {!misReclamos ? <p className="tenue">Cargando…</p> : misReclamos.length === 0 ? <p>Aún no tienes reclamos registrados.</p> : (
+            <table className="tabla">
+              <thead><tr><th>Código</th><th>Tipo</th><th>Estado</th><th>Fecha</th></tr></thead>
+              <tbody>{misReclamos.map((r) => <tr key={r.id}><td>{r.codigo_libro ?? r.codigo_caso}</td><td>{r.tipo_caso}</td><td>{r.estado.replaceAll('_', ' ')}</td><td>{fecha(r.fecha_registro)}</td></tr>)}</tbody>
+            </table>
+          )}
+        </div>
+      </RequiereSesion>
+    </>
   );
 }
