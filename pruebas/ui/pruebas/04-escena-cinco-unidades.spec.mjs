@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 import { ingresarBackoffice, evidencia } from './comun.mjs';
 
 test('Dos canales compiten por 5 unidades: 1 confirmado, 1 rechazado, 4 reservadas, 1 disponible', async ({ browser }) => {
+  test.skip(process.env.DEMO_HABILITADA !== 'true', 'Requiere modo demo (DEMO_HABILITADA=true y --profile demo)');
   test.setTimeout(240_000);
   const tecnico = await (await browser.newContext()).newPage();
   await ingresarBackoffice(tecnico, 'demo.tecnico', '/laboratorio');
