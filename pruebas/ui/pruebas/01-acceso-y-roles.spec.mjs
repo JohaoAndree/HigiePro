@@ -3,12 +3,14 @@
 import { test, expect } from '@playwright/test';
 import { ingresarBackoffice, evidencia, tokenApi } from './comun.mjs';
 
+const DEMO_HABILITADA = process.env.DEMO_HABILITADA === 'true';
+
 const CASOS = [
   { usuario: 'ejecutivo.lima', ve: ['nav-clientes', 'nav-pedidos', 'nav-atencion'], noVe: ['nav-dashboard', 'nav-laboratorio'], vedada: '/dashboard' },
   { usuario: 'atencion.lima', ve: ['nav-atencion', 'nav-clientes'], noVe: ['nav-segmentacion', 'nav-dashboard', 'nav-laboratorio'], vedada: '/segmentacion' },
   { usuario: 'almacen.lima', ve: ['nav-pedidos', 'nav-productos'], noVe: ['nav-clientes', 'nav-atencion', 'nav-laboratorio'], vedada: '/clientes' },
-  { usuario: 'gerente.general', ve: ['nav-dashboard', 'nav-clientes', 'nav-pedidos'], noVe: ['nav-laboratorio'], vedada: '/laboratorio' },
-  { usuario: 'demo.tecnico', ve: ['nav-laboratorio'], noVe: ['nav-clientes', 'nav-pedidos', 'nav-dashboard'], vedada: '/clientes' },
+  { usuario: 'gerente.general', ve: ['nav-dashboard', 'nav-clientes', 'nav-pedidos'], noVe: ['nav-laboratorio'], vedada: '/clientes/nuevo' },
+  ...(DEMO_HABILITADA ? [{ usuario: 'demo.tecnico', ve: ['nav-laboratorio'], noVe: ['nav-clientes', 'nav-pedidos', 'nav-dashboard'], vedada: '/clientes' }] : []),
 ];
 
 for (const c of CASOS) {
@@ -23,6 +25,7 @@ for (const c of CASOS) {
 }
 
 test('El Laboratorio técnico solo responde al rol DEMO_TECNICO: 401 sin sesión, 403 a un rol de negocio', async ({ request }) => {
+  test.skip(!DEMO_HABILITADA, 'Requiere modo demo (DEMO_HABILITADA=true y --profile demo)');
   expect((await request.get('/lab/api/estado')).status()).toBe(401);
   const t = await tokenApi(request, 'ejecutivo.lima');
   expect((await request.get('/lab/api/estado', { headers: { Authorization: `Bearer ${t}` } })).status()).toBe(403);
