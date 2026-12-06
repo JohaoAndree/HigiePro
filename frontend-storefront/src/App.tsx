@@ -72,6 +72,7 @@ export default function App() {
         </form>
         <nav>
           <Link to="/carrito" data-testid="ir-carrito">🛒 Carrito ({cantidad})</Link>
+          <Link to="/libro-reclamaciones" data-testid="nav-libro">📖 Reclamaciones</Link>
           {autenticado() ? (
             <>
               <Link to="/pedidos" data-testid="mis-pedidos">📦 Mis pedidos</Link>
