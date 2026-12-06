@@ -1,5 +1,6 @@
 package com.higiepro;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.higiepro.atencion.service.GestionCasosService;
 import com.higiepro.clientes.service.GestionClientesService;
@@ -19,8 +20,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -131,5 +135,63 @@ class IntegracionPostgresIT {
         assertEquals(3, reservado);
         assertTrue(reservado <= fisico);
         assertEquals(0, fisico - reservado);
+    }
+
+    @Test
+    void idempotenciaPedidoWebSinDuplicadosEscc10() {
+        BigDecimal precioVigente = jdbc.queryForObject(
+                "SELECT precio_vigente FROM integracion.catalogo_maestro WHERE sku = 'HIG-JAB-001'", BigDecimal.class);
+        jdbc.update("UPDATE pedidos.stock_producto SET fisico = GREATEST(fisico, reservado + 10) WHERE sku = 'HIG-JAB-001' AND sede = 'LIMA'");
+        Map<String, Object> cli = jdbc.queryForMap(
+                "SELECT razon_social, correo, tipo_cliente FROM crm.cliente WHERE id = 6");
+
+        String clave = "it-idem-" + UUID.randomUUID();
+        GestionPedidos.SolicitudPedidoWeb solicitud = new GestionPedidos.SolicitudPedidoWeb(
+                clave, 6L, (String) cli.get("razon_social"), (String) cli.get("correo"),
+                (String) cli.get("tipo_cliente"), "LIMA",
+                List.of(new GestionPedidos.LineaSolicitada("HIG-JAB-001", 1, precioVigente)),
+                "cliente-6");
+
+        GestionPedidos.ResultadoPedidoWeb r1 = gestionPedidos.crearPedidoWeb(solicitud);
+        GestionPedidos.ResultadoPedidoWeb r2 = gestionPedidos.crearPedidoWeb(solicitud);
+
+        assertFalse(r1.repetido());
+        assertTrue(r2.repetido());
+        assertEquals(r1.pedido().id(), r2.pedido().id());
+        assertEquals(2, r2.usosClave());
+        Integer totalPedidos = jdbc.queryForObject(
+                "SELECT count(*) FROM pedidos.pedido WHERE clave_operacion = ?", Integer.class, clave);
+        assertEquals(1, totalPedidos);
+    }
+
+    @Test
+    void outboxPorEsquemaYPayloadE3() throws Exception {
+        Map<String, Object> clienteCreado = gestionClientesService.registrar(new GestionClientesService.SolicitudCliente(
+                "B2C", "DNI", "76543210", "Cliente IT Outbox", null,
+                "+51 999888777", "it.outbox@ejemplo.local", "Av. Test 123", "LIMA", true, null));
+
+        Map<String, Object> outboxCrm = jdbc.queryForMap(
+                "SELECT tipo_evento, version_payload, estado, payload::text AS payload FROM crm.outbox_evento "
+                        + "WHERE agregado_id = ? AND tipo_evento = 'ClienteRegistrado'",
+                String.valueOf(clienteCreado.get("id")));
+        assertEquals("ClienteRegistrado", outboxCrm.get("tipo_evento"));
+        assertEquals(1, ((Number) outboxCrm.get("version_payload")).intValue());
+        assertEquals("PENDIENTE", outboxCrm.get("estado"));
+        JsonNode jsonCrm = objectMapper.readTree((String) outboxCrm.get("payload"));
+        assertEquals("it.outbox@ejemplo.local", jsonCrm.path("correo").asText());
+
+        Map<String, Object> casoCreado = gestionCasosService.registrarReclamoPublico(
+                new GestionCasosService.SolicitudLibroPublico(null, "Visitante IT", "visitante.it@ejemplo.local",
+                        "RECLAMO", null, "ATENCION_INADECUADA", "Prueba de outbox E1/E3", "Respuesta formal", null));
+
+        Map<String, Object> outboxAtencion = jdbc.queryForMap(
+                "SELECT tipo_evento, version_payload, estado, payload::text AS payload FROM atencion.outbox_evento "
+                        + "WHERE agregado_id = ? AND tipo_evento = 'CasoRegistrado'",
+                String.valueOf(casoCreado.get("id")));
+        assertEquals("CasoRegistrado", outboxAtencion.get("tipo_evento"));
+        assertEquals(1, ((Number) outboxAtencion.get("version_payload")).intValue());
+        assertEquals("PENDIENTE", outboxAtencion.get("estado"));
+        JsonNode jsonAtencion = objectMapper.readTree((String) outboxAtencion.get("payload"));
+        assertEquals("visitante.it@ejemplo.local", jsonAtencion.path("correo").asText());
     }
 }
