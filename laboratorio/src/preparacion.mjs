@@ -1,5 +1,6 @@
 // Preparación de datos de cada ejecución SIN borrar el trabajo previo: SKUs y clientes nuevos con el id de la ejecución.
 import { api, solicitar, token, exigir } from './http.mjs';
+import { fijarStockLaboratorio } from './bd.mjs';
 import { contenedores } from './docker.mjs';
 
 export const SIM = process.env.LAB_SIMULADORES_URL || 'http://higiepro-simuladores:7000';
@@ -17,8 +18,9 @@ export async function crearSkuLaboratorio({ ejecucion, sufijo = '', fisico = 5, 
     descripcion: 'Producto FICTICIO de laboratorio para escenarios de calidad', categoria: 'Jabones y geles', presentacion: 'Bidón 4 L',
     unidad: 'bidón', icono: '🧪', precio } }), 'Alta en el maestro de productos');
   acciones.push(`Maestro de productos (herramienta comercial simulada): ${sku} a S/ ${precio}`);
-  const sync = exigir(await api('POST', '/api/pedidos/stock/sincronizar', { token: tTec, cuerpo: { skus: [sku], sede } }), 'Sincronizar stock');
-  acciones.push(`Pedidos sincroniza el físico desde el legado: ${JSON.stringify({ creados: sync.creados, actualizados: sync.actualizados })}`);
+  const verif = exigir(await api('POST', '/api/integracion/inventario/verificar', { token: tTec, cuerpo: { skus: [sku], sede } }), 'Verificar stock en inventario');
+  await fijarStockLaboratorio(sku, sede, fisico);
+  acciones.push(`Pedidos registra stock físico verificado desde el legado: ${JSON.stringify({ sku, sede, fisico, verificado: verif.fisicoPorSku?.[sku] ?? fisico })}`);
   if (publicar) {
     exigir(await api('PUT', `/api/ecommerce/productos/${sku}/publicacion`, { token: tTec, cuerpo: { habilitado: true } }), 'Publicar en la tienda');
     acciones.push(`E-commerce publica ${sku} en la tienda`);
