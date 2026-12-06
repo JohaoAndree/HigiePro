@@ -2,17 +2,23 @@ package com.higiepro;
 
 import com.higiepro.atencion.domain.CasoAtencion;
 import com.higiepro.atencion.domain.EstadoCaso;
+import com.higiepro.atencion.domain.ReclamoLibro;
 import com.higiepro.clientes.service.GestionClientesService;
 import com.higiepro.comun.ErrorNegocio;
 import com.higiepro.pedidos.domain.EstadoPedido;
+import jakarta.persistence.Version;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,5 +114,24 @@ class ReglasDominioTest {
 
         ErrorNegocio alfanumerico = assertThrows(ErrorNegocio.class, () -> validarDoc("B2C", "DNI", "4567890A"));
         assertEquals("DOCUMENTO_INVALIDO", alfanumerico.getCodigo());
+    }
+
+    @Test
+    void reclamoLibroExponeCamposYControlOptimistaVersion() throws NoSuchFieldException {
+        ReclamoLibro r = new ReclamoLibro(42L, 2026, 7L, "LR-2026-000007", "RECLAMO",
+                "Producto dañado", "Reposición", new BigDecimal("89.50"));
+        assertEquals(42L, r.getCasoId());
+        assertEquals(2026, r.getPeriodoAnual());
+        assertEquals(7L, r.getCorrelativoAnual());
+        assertEquals("LR-2026-000007", r.getCodigo());
+        assertEquals("RECLAMO", r.getTipoRegistro());
+        assertEquals("Producto dañado", r.getDetalleDisconformidad());
+        assertEquals("Reposición", r.getPedidoConsumidor());
+        assertEquals(new BigDecimal("89.50"), r.getMontoReclamado());
+        assertNotNull(r.getCreadoEn());
+        assertNull(r.getVersion());
+
+        Field versionField = ReclamoLibro.class.getDeclaredField("version");
+        assertTrue(versionField.isAnnotationPresent(Version.class));
     }
 }
