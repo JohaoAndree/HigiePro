@@ -1,5 +1,5 @@
 // HigiePro · prueba de carga con k6 (configuración CONCURRENCIA Y CARGA).
-// Se ejecuta desde codigo/ con:  .\demo.ps1 carga -Vus 20 -Duracion 60s
+// Se ejecuta desde la raíz del repositorio con:  .\demo.ps1 carga -Vus 20 -Duracion 60s
 // Puertos Nginx: :8443 es el listener interno para k6/laboratorio (mismas rutas y réplicas, sin limit_req);
 // :443 es la entrada pública HTTPS (con limit_req 20 r/s, V-03). Las escrituras (checkout /api/tienda/checkout y pedidos) usan Idempotency-Key.
 // Umbrales = medidas de 3.5 (ESCC-01 y ESCC-02): catálogo/búsquedas ≤ 2 s p95; ficha, historial y dashboard ≤ 3 s p95; registros ≤ 3 s p95.

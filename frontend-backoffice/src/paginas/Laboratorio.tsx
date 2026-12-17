@@ -54,7 +54,7 @@ export default function Laboratorio() {
     <>
       <div className="ficha-cab">
         <div><h1>Laboratorio técnico de la demo</h1>
-          <p className="tenue">Controles técnicos SEPARADOS de los servicios de negocio: solo rol DEMO_TECNICO y entorno local. Cada escenario usa las rutas reales de la API y guarda evidencia en <span className="mono">codigo/evidencias/</span>.</p></div>
+          <p className="tenue">Controles técnicos SEPARADOS de los servicios de negocio: solo rol DEMO_TECNICO y entorno local. Cada escenario usa las rutas reales de la API y guarda evidencia en <span className="mono">evidencias/</span>.</p></div>
         <div className="acciones">
           <button className="btn btn-sec" onClick={() => control('/lab/api/nueva-ejecucion')} data-testid="nueva-ejecucion">Preparar ejecución nueva</button>
           <button className="btn btn-ambar" onClick={() => control('/lab/api/recuperar')} data-testid="recuperar-entorno">Recuperar entorno</button>
@@ -104,7 +104,7 @@ export default function Laboratorio() {
       </div>
       {corriendo && <div className="alerta alerta-azul" data-testid="escenario-corriendo">Ejecutando «{corriendo.nombre}»… {Math.round((ahora - corriendo.desde) / 1000)} s</div>}
       {resultado && <Resultado r={resultado} />}
-      <Seccion titulo="Evidencias guardadas (codigo/evidencias)">
+      <Seccion titulo="Evidencias guardadas">
         <Tabla filas={estado?.evidencias ?? []} clave={(e) => e.archivo} columnas={[['Fecha', (e) => fecha(e.fecha, true)], ['Escenario', (e) => e.titulo ?? e.escenario], ['Config.', (e) => e.configuracion],
           ['Resultado', (e) => (e.cumple === true ? <span className="chip chip-verde">CUMPLE</span> : e.cumple === false ? <span className="chip chip-rojo">NO CUMPLE</span> : <span className="chip chip-gris">—</span>)],
           ['Resumen', (e) => <span className="tenue">{e.resumen}</span>], ['', (e) => <button className="btn btn-sec btn-mini" onClick={() => verEvidencia(e.archivo)}>Ver</button>]]} />

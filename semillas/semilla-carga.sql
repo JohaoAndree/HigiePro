@@ -1,7 +1,7 @@
 -- HigiePro · SEMILLA DE CARGA reproducible. Todos los datos son FICTICIOS y DETERMINISTAS (no usa random()):
 -- dos aplicaciones sobre una base recién creada producen exactamente las mismas filas.
 --
--- Uso (desde PROYECTO FINAL\codigo):   .\demo.ps1 semilla-carga      (también la aplica .\demo.ps1 carga si falta)
+-- Uso (desde la raíz del repositorio):   .\demo.ps1 semilla-carga      (también la aplica .\demo.ps1 carga si falta)
 -- Idempotente: si ya fue aplicada (existe el cliente CARGA-C00001) no modifica nada.
 --
 -- Volumen: 2 000 productos (4 000 filas de stock), 5 000 clientes, 20 000 pedidos (40 000 líneas), 3 000 casos,

@@ -1,4 +1,4 @@
-// Pruebas de interfaz de la demo HigiePro. Ejecutar desde PROYECTO FINAL\codigo con:  .\demo.ps1 pruebas-ui
+// Pruebas de interfaz de la demo HigiePro. Ejecutar desde la raíz del repositorio con:  .\demo.ps1 pruebas-ui
 // Usa Chromium real contra https://localhost (certificado local de la demo aceptado solo en estas pruebas).
 import { defineConfig, devices } from '@playwright/test';
 import { CARPETA } from './pruebas/comun.mjs';

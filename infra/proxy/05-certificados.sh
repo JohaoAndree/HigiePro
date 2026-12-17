@@ -1,6 +1,6 @@
 #!/bin/sh
 # Genera (solo si no existen) una CA local y un certificado TLS para localhost.
-# Los archivos quedan en codigo/infra/proxy/certs (montado). Son de uso local y ficticios.
+# Los archivos quedan en infra/proxy/certs (montado). Son de uso local y ficticios.
 set -e
 D=/etc/nginx/certs
 if [ -f "$D/higiepro.crt" ] && [ -f "$D/higiepro.key" ] && [ -f "$D/higiepro-ca.crt" ]; then

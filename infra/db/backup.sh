@@ -8,7 +8,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 DB_NAME="${POSTGRES_DB:-higiepro}"
 DB_USER="${POSTGRES_USER:-higiepro}"
 RETENCION="${RETENCION_BACKUPS:-7}"
-COMPOSE_FILE="${COMPOSE_FILE:-codigo/docker-compose.yml}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 
 mkdir -p "$BACKUP_DIR"
 

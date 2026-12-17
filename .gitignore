@@ -2,3 +2,10 @@ infra/db/backups/*.dump
 infra/db/backups/*.sha256
 frontend-backoffice/dist/
 frontend-storefront/dist/
+.env
+infra/proxy/certs/
+evidencias/
+node_modules/
+target/
+pruebas/ui/test-results/
+pruebas/ui/playwright-report/

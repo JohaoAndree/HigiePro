@@ -13,7 +13,7 @@ DUMP_FILE="$1"
 CHECKSUM_FILE="${DUMP_FILE}.sha256"
 DB_NAME="${POSTGRES_DB:-higiepro}"
 DB_USER="${POSTGRES_USER:-higiepro}"
-COMPOSE_FILE="${COMPOSE_FILE:-codigo/docker-compose.yml}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 
 if [ ! -f "$DUMP_FILE" ]; then
     echo "ERROR: No existe el archivo de respaldo: $DUMP_FILE" >&2

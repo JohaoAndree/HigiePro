@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
-  Punto de entrada de la demo grupal HigiePro (Windows PowerShell 5.1 o PowerShell 7).
-  Ejecutar desde la carpeta "PROYECTO FINAL\codigo". Todas las acciones afectan SOLO al proyecto Docker "higiepro".
+  Punto de entrada de la demo HigiePro (Windows PowerShell 5.1 o PowerShell 7).
+  Ejecutar desde la raíz del repositorio. Todas las acciones afectan SOLO al proyecto Docker "higiepro".
 
 .EXAMPLE
   .\demo.ps1 normal                     # NORMAL: construye, arranca, verifica salud y ejecuta un pedido completo
@@ -19,7 +19,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet('normal', 'ha', 'concurrencia', 'carga', 'degradado', 'escenario', 'estado', 'parar', 'recuperar', 'nueva-ejecucion',
-        'limpiar', 'semilla-carga', 'certificado', 'pruebas-ui', 'matriz', 'prueba-rapida', 'ayuda')]
+        'limpiar', 'semilla-carga', 'certificado', 'pruebas-ui', 'prueba-rapida', 'ayuda')]
     [string]$Accion = 'ayuda',
     [Parameter(Position = 1)][string]$Nombre,
     [string]$Proveedor = 'mensajeria',
@@ -39,6 +39,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $Url = 'https://localhost'
 $Proyecto = @('compose', '-p', 'higiepro', '--profile', 'demo')
 $UpstreamHa = 'server higiepro-backend-1:8080 max_fails=2 fail_timeout=4s; server higiepro-backend-2:8080 max_fails=2 fail_timeout=4s;'
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }  # valores ficticios de la demo local
 $Secreto = ((Get-Content .env | Where-Object { $_ -match '^PRUEBAS_CLIENT_SECRET=' }) -replace '^PRUEBAS_CLIENT_SECRET=', '').Trim()
 
 function Write-Paso([string]$Texto) { Write-Host "`n==> $Texto" -ForegroundColor Cyan }
@@ -359,13 +360,6 @@ switch ($Accion) {
             Pop-Location
             if ($null -eq $prevDemo) { Remove-Item Env:DEMO_HABILITADA -ErrorAction SilentlyContinue } else { $env:DEMO_HABILITADA = $prevDemo }
         }
-    }
-    'matriz' {
-        Write-Paso 'Matriz de cobertura: resultados SOLO desde evidencias/ y regeneración de docs\MATRIZ-COBERTURA.md'
-        node docs/matriz/actualizar-resultados.mjs
-        if ($LASTEXITCODE -ne 0) { throw 'No se pudo actualizar resultados.json' }
-        node docs/matriz/generar-matriz.mjs
-        Write-Ok 'docs\MATRIZ-COBERTURA.md actualizada'
     }
     default {
         Get-Help $PSCommandPath -Detailed

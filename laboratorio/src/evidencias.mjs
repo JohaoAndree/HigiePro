@@ -1,4 +1,4 @@
-// Evidencia por ejecución: JSON completo + resumen Markdown en codigo/evidencias/<fecha>_<configuración>/.
+// Evidencia por ejecución: JSON completo + resumen Markdown en evidencias/<fecha>_<configuración>/.
 import { mkdirSync, writeFileSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
